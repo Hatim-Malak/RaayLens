@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 
-const { Product, Review, Job, Insight } = require('../src/models');
+const { Product, Review, Job, Insight } = require('../src/models/model.index');
 const { isValidObjectId, toObjectId, toIdString } = require('../src/utils/objectId');
 
 test('collection names match shared PyMongo schema', () => {

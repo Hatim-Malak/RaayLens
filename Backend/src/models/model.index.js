@@ -1,7 +1,7 @@
-const Product = require('./Product');
-const Review = require('./Review');
-const Job = require('./Job');
-const Insight = require('./Insight');
+const Product = require('./model.product');
+const Review = require('./model.review');
+const Job = require('./model.job');
+const Insight = require('./model.insight');
 
 /**
  * Ensure all MongoDB indexes defined on RaayLens models are synced.

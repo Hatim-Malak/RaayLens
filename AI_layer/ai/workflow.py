@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+import time
 from typing import Any
 
 from bson import ObjectId
@@ -45,6 +46,28 @@ class WorkflowRunResult:
         return asdict(self)
 
 
+def _with_scrape_meta(
+    db: Database,
+    job_id: str,
+    counts: dict[str, Any],
+    *,
+    percent_complete: int,
+    estimated_remaining_seconds: int | None,
+) -> dict[str, Any]:
+    try:
+        existing = get_job(db, job_id).get("progress") or {}
+    except LookupError:
+        existing = {}
+    return {
+        **counts,
+        "pagesVisited": existing.get("pagesVisited", 0),
+        "maxPages": existing.get("maxPages", 0),
+        "scrapedCount": existing.get("scrapedCount", counts.get("savedCount", 0)),
+        "percentComplete": percent_complete,
+        "estimatedRemainingSeconds": estimated_remaining_seconds,
+    }
+
+
 def build_analysis_graph(
     db: Database,
     client: BatchAnalyzerClient,
@@ -80,7 +103,15 @@ def build_analysis_graph(
             max_batch_chars=max_batch_chars,
         )
 
-        progress = count_listing_review_statuses(db, listing_id)
+        counts = count_listing_review_statuses(db, listing_id)
+        est_seconds = len(batches) * 3 + 2 if batches else 1
+        progress = _with_scrape_meta(
+            db,
+            job_id,
+            counts,
+            percent_complete=40 if batches else 92,
+            estimated_remaining_seconds=est_seconds,
+        )
         update_job_state(
             db,
             job_id,
@@ -96,6 +127,7 @@ def build_analysis_graph(
             "batches": batches,
             "batch_index": 0,
             "batches_processed_this_run": 0,
+            "analysis_started_ts": time.monotonic(),
             "halted": False,
         }
 
@@ -174,7 +206,23 @@ def build_analysis_graph(
         batch_id = f"batch-{len(completed_batch_ids) + 1}"
         completed_batch_ids.append(batch_id)
 
-        progress = count_listing_review_statuses(db, listing_id)
+        done_batches = batch_index + 1
+        total_batches = max(len(batches), 1)
+        new_processed_count = processed_this_run + 1
+        elapsed = max(0.5, time.monotonic() - state.get("analysis_started_ts", time.monotonic()))
+        sec_per_batch = elapsed / max(new_processed_count, 1)
+        remaining_batches = max(0, len(batches) - done_batches)
+        est_remaining = round(sec_per_batch * remaining_batches) + 2
+        pct = 40 + int(55 * (done_batches / total_batches))
+
+        counts = count_listing_review_statuses(db, listing_id)
+        progress = _with_scrape_meta(
+            db,
+            job_id,
+            counts,
+            percent_complete=pct,
+            estimated_remaining_seconds=est_remaining,
+        )
         update_job_state(
             db,
             job_id,
@@ -186,7 +234,7 @@ def build_analysis_graph(
 
         return {
             "batch_index": batch_index + 1,
-            "batches_processed_this_run": processed_this_run + 1,
+            "batches_processed_this_run": new_processed_count,
             "completed_batch_ids": completed_batch_ids,
             "halted": False,
         }
@@ -197,13 +245,19 @@ def build_analysis_graph(
         job_id = state["job_id"]
         completed_batch_ids = list(state.get("completed_batch_ids", []))
 
-        progress = count_listing_review_statuses(db, listing_id)
+        counts = count_listing_review_statuses(db, listing_id)
         update_job_state(
             db,
             job_id,
             stage="aggregating",
             status="active",
-            progress=progress,
+            progress=_with_scrape_meta(
+                db,
+                job_id,
+                counts,
+                percent_complete=96,
+                estimated_remaining_seconds=1,
+            ),
             completed_batch_ids=completed_batch_ids,
         )
 
@@ -215,13 +269,19 @@ def build_analysis_graph(
         )
 
         now = datetime.now(timezone.utc)
-        final_progress = count_listing_review_statuses(db, listing_id)
+        final_counts = count_listing_review_statuses(db, listing_id)
         update_job_state(
             db,
             job_id,
             stage="completed",
             status="completed",
-            progress=final_progress,
+            progress=_with_scrape_meta(
+                db,
+                job_id,
+                final_counts,
+                percent_complete=100,
+                estimated_remaining_seconds=0,
+            ),
             completed_batch_ids=completed_batch_ids,
             completed_at=now,
             failure_reason=None,

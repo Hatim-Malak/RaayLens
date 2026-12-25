@@ -1,5 +1,6 @@
 const { Product, Review } = require('../models/model.index');
 const { toObjectId, toIdString } = require('../utils/objectId');
+const { parseProductUrl } = require('../utils/urlParser');
 const { asyncHandler, createHttpError } = require('../middlewares/errorHandler');
 
 /**
@@ -78,21 +79,25 @@ function serializeProduct(productDoc, countsByListingId = new Map()) {
 
 /**
  * POST /api/products
- * Create a product or attach a listing to an existing (name, model, variant).
+ * Create a product or attach a listing from just a product URL (or explicit fields).
  */
 const createProduct = asyncHandler(async (req, res) => {
   const { name, model, variant, store, url, externalListingId } = req.body || {};
 
-  if (!name || !model || !variant || !store || !url) {
-    throw createHttpError(400, 'name, model, variant, store, and url are required');
+  if (!url || !String(url).trim()) {
+    throw createHttpError(400, 'Product url is required');
   }
 
-  const cleanName = String(name).trim();
-  const cleanModel = String(model).trim();
-  const cleanVariant = String(variant).trim();
-  const cleanStore = String(store).trim().toLowerCase();
-  const cleanUrl = String(url).trim();
-  const cleanExtListingId = externalListingId ? String(externalListingId).trim() : null;
+  const detected = parseProductUrl(String(url));
+  const cleanName = name && String(name).trim() ? String(name).trim() : detected.name;
+  const cleanModel = model && String(model).trim() ? String(model).trim() : detected.model;
+  const cleanVariant = variant && String(variant).trim() ? String(variant).trim() : detected.variant;
+  const cleanStore = store && String(store).trim() ? String(store).trim().toLowerCase() : detected.store;
+  const cleanUrl = detected.cleanUrl;
+  const cleanExtListingId =
+    externalListingId && String(externalListingId).trim()
+      ? String(externalListingId).trim()
+      : detected.externalListingId;
 
   let product = await Product.findOne({
     name: cleanName,
@@ -100,9 +105,19 @@ const createProduct = asyncHandler(async (req, res) => {
     variant: cleanVariant,
   });
 
+  if (!product && cleanExtListingId) {
+    product = await Product.findOne({
+      'listings.store': cleanStore,
+      'listings.externalListingId': cleanExtListingId,
+    });
+  }
+
   if (product) {
     const duplicate = product.listings.find(
-      (lst) => lst.store === cleanStore && lst.url === cleanUrl
+      (lst) =>
+        lst.store === cleanStore &&
+        (lst.url === cleanUrl ||
+          (cleanExtListingId && lst.externalListingId === cleanExtListingId))
     );
     if (duplicate) {
       return res.status(200).json({

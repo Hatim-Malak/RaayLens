@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Callable
+
 from bson import ObjectId
 from pymongo.database import Database
 
@@ -77,6 +79,7 @@ def scrape_listing_reviews(
     approved_hosts: tuple[str, ...] | None = None,
     resolve_dns: bool = True,
     is_test_data: bool = False,
+    on_page_progress: Callable[[int, int, int, bool], None] | None = None,
 ) -> ScrapeRunResult:
     """
     Collect reviews from a permitted store listing URL:
@@ -214,7 +217,12 @@ def scrape_listing_reviews(
             except ReviewValidationError:
                 continue
 
-        current_url = parsed.next_page_url or ""
+        next_url = parsed.next_page_url or ""
+        if on_page_progress is not None:
+            will_continue = bool(next_url) and len(collected) < review_limit and pages_visited < page_limit
+            on_page_progress(pages_visited, page_limit, len(collected), will_continue)
+
+        current_url = next_url
 
     summary = save_normalized_reviews(
         db,

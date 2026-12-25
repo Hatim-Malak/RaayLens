@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import math
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
@@ -78,11 +80,61 @@ def run_job_pipeline(
             job_doc["_id"],
             stage="collecting",
             status="active",
-            progress=counts,
+            progress={
+                **counts,
+                "pagesVisited": 0,
+                "maxPages": 0,
+                "scrapedCount": 0,
+                "percentComplete": 8,
+                "estimatedRemainingSeconds": None,
+            },
             completed_batch_ids=completed_batches,
         )
 
-        scrape_result = scraper_fn(db, listing_oid)
+        scrape_started = time.monotonic()
+
+        def _on_page_progress(
+            pages_visited: int,
+            max_pages: int,
+            scraped_count: int,
+            will_continue: bool,
+        ) -> None:
+            elapsed = max(0.5, time.monotonic() - scrape_started)
+            avg_page_sec = elapsed / max(pages_visited, 1)
+            est_ai_sec = max(2, math.ceil(max(scraped_count, 1) / 5) * 3)
+            if will_continue:
+                pct = min(38, 10 + int(28 * (pages_visited / max(max_pages, 1))))
+                rem_pages = max(1, min(max_pages - pages_visited, 3))
+                est_rem = round(avg_page_sec * rem_pages) + est_ai_sec
+            else:
+                pct = 40
+                est_rem = est_ai_sec
+
+            live_counts = count_listing_review_statuses(db, listing_oid)
+            update_job_state(
+                db,
+                job_doc["_id"],
+                stage="collecting",
+                status="active",
+                progress={
+                    **live_counts,
+                    "pagesVisited": pages_visited,
+                    "maxPages": max_pages,
+                    "scrapedCount": scraped_count,
+                    "percentComplete": pct,
+                    "estimatedRemainingSeconds": est_rem,
+                },
+                completed_batch_ids=completed_batches,
+            )
+
+        if scraper_fn is scrape_listing_reviews:
+            scrape_result = scraper_fn(
+                db,
+                listing_oid,
+                on_page_progress=_on_page_progress,
+            )
+        else:
+            scrape_result = scraper_fn(db, listing_oid)
         counts = count_listing_review_statuses(db, listing_oid)
 
         if scrape_result.status in {ScrapeStatus.RESTRICTED, ScrapeStatus.RATE_LIMITED}:

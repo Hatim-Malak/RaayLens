@@ -9,6 +9,11 @@ const JobProgressSchema = new Schema(
     pendingCount: { type: Number, default: 0, min: 0 },
     flaggedCount: { type: Number, default: 0, min: 0 },
     totalTarget: { type: Number, default: 0, min: 0 },
+    pagesVisited: { type: Number, default: 0, min: 0 },
+    maxPages: { type: Number, default: 0, min: 0 },
+    scrapedCount: { type: Number, default: 0, min: 0 },
+    percentComplete: { type: Number, default: 0, min: 0, max: 100 },
+    estimatedRemainingSeconds: { type: Number, default: null },
   },
   { _id: false }
 );

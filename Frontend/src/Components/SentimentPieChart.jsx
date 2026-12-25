@@ -1,10 +1,10 @@
-import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 
 const SENTIMENT_META = [
-  { key: 'positive', label: 'Positive', color: '#10b981' },
-  { key: 'negative', label: 'Negative', color: '#e11d48' },
-  { key: 'mixed', label: 'Mixed', color: '#f59e0b' },
-  { key: 'neutral', label: 'Neutral', color: '#64748b' },
+  { key: 'positive', label: 'Positive', color: '#15803D' },
+  { key: 'mixed', label: 'Mixed', color: '#D97706' },
+  { key: 'negative', label: 'Negative', color: '#C93B2B' },
+  { key: 'neutral', label: 'Neutral', color: '#8A9390' },
 ];
 
 export default function SentimentPieChart({ sentimentDistribution = {}, features = [] }) {
@@ -22,63 +22,89 @@ export default function SentimentPieChart({ sentimentDistribution = {}, features
   const topPraised = [...features]
     .filter((f) => f.praiseCount > 0)
     .sort((a, b) => b.praiseCount - a.praiseCount)
-    .slice(0, 4);
+    .slice(0, 5);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">Sentiment Distribution</h3>
-          <p className="text-xs text-slate-500">Share of analyzed reviews by overall tone.</p>
-        </div>
+    <section className="rounded-xl border border-[#E4E7E4] bg-white p-6">
+      <div className="border-b border-[#ECEEEB] pb-4">
+        <h2 className="text-base font-semibold text-[#141817]">Overall customer mood</h2>
+        <p className="mt-0.5 text-xs text-[#5A6260]">
+          How reviewers felt overall, plus the features they praised.
+        </p>
       </div>
 
       {total === 0 ? (
-        <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-500">
-          N/A (no analyzed reviews yet)
+        <div className="py-12 text-center text-sm text-[#5A6260]">
+          No sentiment data yet.
         </div>
       ) : (
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={pieData}
-                dataKey="value"
-                nameKey="name"
-                innerRadius={52}
-                outerRadius={84}
-                paddingAngle={3}
-              >
-                {pieData.map((entry) => (
-                  <Cell key={entry.name} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip
-                formatter={(value) => [`${value} (${Math.round((value / total) * 100)}%)`, 'Reviews']}
-              />
-              <Legend verticalAlign="bottom" height={32} />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+        <div className="mt-4">
+          <div className="flex items-center gap-4">
+            <div className="h-40 w-40 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={42}
+                    outerRadius={68}
+                    paddingAngle={2}
+                    stroke="none"
+                  >
+                    {pieData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value) => [
+                      `${value} (${Math.round((value / total) * 100)}%)`,
+                      'Reviews',
+                    ]}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
 
-      {topPraised.length > 0 && (
-        <div className="mt-4 border-t border-slate-100 pt-3">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Most Praised Features
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {topPraised.map((item) => (
-              <span
-                key={item.feature}
-                className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700"
-              >
-                {item.feature}: {item.praiseCount}
-              </span>
-            ))}
+            <div className="flex-1 space-y-2">
+              {SENTIMENT_META.map((item) => {
+                const count = sentimentDistribution[item.key] || 0;
+                const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                return (
+                  <div key={item.key} className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2 text-[#2E3533]">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      {item.label}
+                    </span>
+                    <span className="tabular-nums font-medium text-[#141817]">
+                      {count} <span className="text-xs font-normal text-[#5A6260]">({pct}%)</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
+
+          {topPraised.length > 0 && (
+            <div className="mt-6 border-t border-[#ECEEEB] pt-4">
+              <h3 className="text-xs font-semibold text-[#5A6260]">What customers like</h3>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {topPraised.map((item) => (
+                  <span
+                    key={item.feature}
+                    className="tabular-nums rounded-md bg-[#E6F4EC] px-2.5 py-1 text-xs font-medium capitalize text-[#146C3B]"
+                  >
+                    {item.feature} · {item.praiseCount}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

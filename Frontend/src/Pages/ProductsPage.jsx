@@ -1,13 +1,18 @@
-import { useEffect } from 'react';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import AddProductForm from '../Components/AddProductForm';
+import AddProductDrawer from '../Components/AddProductDrawer';
 import JobProgressBanner from '../Components/JobProgressBanner';
 import ProductCard from '../Components/ProductCard';
 import useJobStore from '../Stores/useJobStore';
 import useProductStore from '../Stores/useProductStore';
 
 export default function ProductsPage() {
-  const { products, loading, error, fetchProducts, fetchHealth } = useProductStore();
+  const navigate = useNavigate();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const { products, loading, error, fetchProducts } = useProductStore();
   const {
     activeJob,
     polling,
@@ -16,28 +21,23 @@ export default function ProductsPage() {
     clearJob,
   } = useJobStore();
 
-  useEffect(() => {
-    fetchHealth();
-    fetchProducts().catch(() => {});
-  }, [fetchHealth, fetchProducts]);
-
   const handleRefreshListing = async (listingId) => {
     try {
       await triggerRefresh(listingId, {
         onComplete: (finalJob) => {
           fetchProducts().catch(() => {});
           if (finalJob.status === 'completed') {
-            toast.success('Collection and AI analysis completed!');
+            toast.success('Finished collecting and reading reviews.');
           } else if (finalJob.status === 'restricted') {
-            toast.error('Store blocked access. Scraping stopped cleanly.');
+            toast.error('Store blocked access. Scraping stopped safely.');
           } else if (finalJob.status === 'paused') {
-            toast('Job paused due to rate limit.', { icon: '⏸️' });
+            toast('Job paused due to rate limit.');
           } else if (finalJob.status === 'failed') {
             toast.error(finalJob.failureReason || 'Job failed.');
           }
         },
       });
-      toast.success('Background job started.');
+      toast.success('Started collecting reviews.');
     } catch (err) {
       toast.error(err.message);
     }
@@ -47,14 +47,25 @@ export default function ProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tracked Products</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Add a product with its store link, run live collection + LangGraph analysis, and open the dashboard.
-        </p>
-      </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#141817]">
+            All Products &amp; Links
+          </h1>
+          <p className="mt-0.5 text-sm text-[#5A6260]">
+            Manage store listings and run fresh review collection across Amazon India and Flipkart.
+          </p>
+        </div>
 
-      <AddProductForm />
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#0D6E6E] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#095555]"
+        >
+          <Plus className="h-4 w-4" />
+          Add Product
+        </button>
+      </div>
 
       <JobProgressBanner
         job={activeJob}
@@ -64,18 +75,16 @@ export default function ProductsPage() {
       />
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+        <div className="rounded-xl border border-[#F3C5C1] bg-[#FDF4F3] p-4 text-sm text-[#B42318]">
           {error}
         </div>
       )}
 
       {loading && products.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Loading saved products...
-        </div>
+        <div className="py-12 text-center text-sm text-[#5A6260]">Loading saved products...</div>
       ) : products.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-          No products added yet. Use the form above to add your first store listing.
+        <div className="rounded-xl border border-dashed border-[#D4D8D4] bg-white p-10 text-center text-sm text-[#5A6260]">
+          No products added yet. Click <strong>Add Product</strong> above to start.
         </div>
       ) : (
         <div className="space-y-4">
@@ -90,6 +99,12 @@ export default function ProductsPage() {
           ))}
         </div>
       )}
+
+      <AddProductDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onCreated={(newId) => navigate(`/products/${newId}`)}
+      />
     </div>
   );
 }

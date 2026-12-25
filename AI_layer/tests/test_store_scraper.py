@@ -35,6 +35,7 @@ def test_scrape_saved_fixture_twice_without_duplicates(in_memory_db):
     )
 
     fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=FIXTURE_HTML)})
+    progress_events = []
 
     run1 = scrape_listing_reviews(
         in_memory_db,
@@ -43,9 +44,11 @@ def test_scrape_saved_fixture_twice_without_duplicates(in_memory_db):
         approved_hosts=APPROVED,
         resolve_dns=False,
         is_test_data=True,
+        on_page_progress=lambda page, max_p, cnt, cont: progress_events.append((page, max_p, cnt, cont)),
     )
     assert run1.status == ScrapeStatus.COMPLETED
     assert run1.collected_count == 5
+    assert progress_events == [(1, 10, 5, False)]
     assert run1.save_summary is not None
     assert run1.save_summary["inserted_count"] == 5
     assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5

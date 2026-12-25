@@ -10,7 +10,7 @@ const TERMINAL_STATUSES = new Set([
   'failed',
 ]);
 
-const POLL_INTERVAL_MS = 5000;
+const POLL_INTERVAL_MS = 2500;
 
 const useJobStore = create((set, get) => ({
   activeJob: null,
@@ -76,6 +76,11 @@ const useJobStore = create((set, get) => ({
             pendingCount: 0,
             flaggedCount: 0,
             totalTarget: 0,
+            pagesVisited: 0,
+            maxPages: 0,
+            scrapedCount: 0,
+            percentComplete: 5,
+            estimatedRemainingSeconds: null,
           },
           completedBatchIds: [],
           failureReason: null,

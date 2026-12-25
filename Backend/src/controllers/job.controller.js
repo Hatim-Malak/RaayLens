@@ -45,6 +45,11 @@ const refreshListing = asyncHandler(async (req, res) => {
       pendingCount: savedCount,
       flaggedCount: 0,
       totalTarget: savedCount,
+      pagesVisited: 0,
+      maxPages: 0,
+      scrapedCount: 0,
+      percentComplete: 5,
+      estimatedRemainingSeconds: null,
     },
     startedAt: new Date(),
   });

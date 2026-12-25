@@ -188,6 +188,10 @@ def test_five_sample_reviews_produce_expected_insights_and_abandoned_job_recover
     assert run.analyzed_count == 5
     assert run.insight_id is not None
 
+    completed_job = get_job(in_memory_db, run.job_id)
+    assert completed_job["progress"]["percentComplete"] == 100
+    assert completed_job["progress"]["estimatedRemainingSeconds"] == 0
+
     insight = in_memory_db[COLLECTION_INSIGHTS].find_one({"productId": product_oid})
     assert insight is not None
     assert insight["summaryMetrics"]["totalSaved"] == 5

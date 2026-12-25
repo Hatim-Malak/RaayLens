@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 
 const createApp = require('../src/app');
+const { parseProductUrl } = require('../src/utils/urlParser');
 
 function startTestServer() {
   const app = createApp();
@@ -44,4 +45,30 @@ test('Express routes validate inputs and handle unknown routes cleanly', async (
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('parseProductUrl extracts details from Amazon and Flipkart URLs automatically', () => {
+  const amazon = parseProductUrl(
+    'https://www.amazon.in/boAt-Headphones-Technology-Multipoint-Connectivity/dp/B0HKMXV1HX/ref=sr_1_4?crid=123'
+  );
+  assert.equal(amazon.store, 'amazon');
+  assert.equal(amazon.externalListingId, 'B0HKMXV1HX');
+  assert.equal(amazon.cleanUrl, 'https://www.amazon.in/dp/B0HKMXV1HX');
+  assert.equal(amazon.model, 'B0HKMXV1HX');
+  assert.match(amazon.name, /BoAt Headphones/i);
+
+  const flipkart = parseProductUrl(
+    'https://www.flipkart.com/hp-chromebook-mediatek-kompanio-540/p/itmc28ee25e13254?pid=COMHMXAHGGGRVCYM&otracker=123'
+  );
+  assert.equal(flipkart.store, 'flipkart');
+  assert.equal(flipkart.externalListingId, 'COMHMXAHGGGRVCYM');
+  assert.equal(
+    flipkart.cleanUrl,
+    'https://www.flipkart.com/hp-chromebook-mediatek-kompanio-540/p/itmc28ee25e13254?pid=COMHMXAHGGGRVCYM'
+  );
+
+  assert.throws(
+    () => parseProductUrl('https://www.myntra.com/headphones/123'),
+    { statusCode: 400 }
+  );
 });

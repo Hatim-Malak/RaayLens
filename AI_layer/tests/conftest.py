@@ -49,6 +49,11 @@ class InMemoryCollection:
                 return deepcopy(doc)
         return None
 
+    def find(self, query: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        if not query:
+            return [deepcopy(doc) for doc in self.docs]
+        return [deepcopy(doc) for doc in self.docs if self._matches_query(doc, query)]
+
     def count_documents(self, query: dict[str, Any]) -> int:
         return sum(1 for doc in self.docs if self._matches_query(doc, query))
 
@@ -97,6 +102,11 @@ class InMemoryDatabase:
         if name not in self.collections:
             self.collections[name] = InMemoryCollection(name)
         return self.collections[name]
+
+    def command(self, name: str) -> dict[str, int]:
+        if name == "ping":
+            return {"ok": 1}
+        raise NotImplementedError(f"Command {name!r} not mocked")
 
 
 @pytest.fixture()

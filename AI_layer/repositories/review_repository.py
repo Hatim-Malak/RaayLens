@@ -204,3 +204,78 @@ def save_normalized_reviews(
         recalculate_metrics=recalculate_metrics,
         total_reviews_in_listing=total_reviews,
     )
+
+
+def find_pending_reviews_for_listing(
+    db: Database,
+    listing_id: str | ObjectId,
+) -> list[dict[str, Any]]:
+    """Load only reviews that still have analysisStatus='pending'."""
+    listing_oid = to_object_id(listing_id, "listingId")
+    return list(
+        db[COLLECTION_REVIEWS].find(
+            {"listingId": listing_oid, "analysisStatus": "pending"}
+        )
+    )
+
+
+def save_batch_analysis_results(
+    db: Database,
+    *,
+    succeeded_labels_by_id: dict[str, dict[str, Any]],
+    flagged_reasons_by_id: dict[str, str],
+    model_version: str,
+) -> None:
+    """Persist validated AI labels or flag unresolved review records immediately after a batch."""
+    reviews_col = db[COLLECTION_REVIEWS]
+    now = datetime.now(timezone.utc)
+
+    for review_id_str, labels in succeeded_labels_by_id.items():
+        review_oid = to_object_id(review_id_str, "reviewId")
+        reviews_col.update_one(
+            {"_id": review_oid},
+            {
+                "$set": {
+                    "analysisStatus": "completed",
+                    "labels": labels,
+                    "modelVersion": model_version,
+                    "updatedAt": now,
+                }
+            },
+        )
+
+    for review_id_str in flagged_reasons_by_id:
+        review_oid = to_object_id(review_id_str, "reviewId")
+        reviews_col.update_one(
+            {"_id": review_oid},
+            {
+                "$set": {
+                    "analysisStatus": "flagged",
+                    "labels": None,
+                    "modelVersion": model_version,
+                    "updatedAt": now,
+                }
+            },
+        )
+
+
+def count_listing_review_statuses(
+    db: Database,
+    listing_id: str | ObjectId,
+) -> dict[str, int]:
+    """Return live progress counts (saved, analyzed, pending, flagged) for a listing."""
+    listing_oid = to_object_id(listing_id, "listingId")
+    reviews_col = db[COLLECTION_REVIEWS]
+    all_docs = list(reviews_col.find({"listingId": listing_oid}))
+
+    analyzed = sum(1 for d in all_docs if d.get("analysisStatus") == "completed")
+    pending = sum(1 for d in all_docs if d.get("analysisStatus") == "pending")
+    flagged = sum(1 for d in all_docs if d.get("analysisStatus") == "flagged")
+
+    return {
+        "savedCount": len(all_docs),
+        "analyzedCount": analyzed,
+        "pendingCount": pending,
+        "flaggedCount": flagged,
+        "totalTarget": len(all_docs),
+    }

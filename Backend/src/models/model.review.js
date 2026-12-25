@@ -80,8 +80,8 @@ const ReviewSchema = new Schema(
     },
     source: {
       type: String,
-      enum: ['csv', 'scraper'],
-      default: 'csv',
+      enum: ['scraper'],
+      default: 'scraper',
     },
     isTestData: {
       type: Boolean,

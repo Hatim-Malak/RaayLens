@@ -32,11 +32,11 @@ test('Product embeds listings with ObjectId and expected defaults', () => {
     name: 'Test Earbuds',
     model: 'RL-100',
     variant: 'Black',
-    listings: [{ store: 'CSV', url: null }],
+    listings: [{ store: 'Amazon', url: 'https://www.amazon.in/dp/B000TEST' }],
   });
   assert.equal(product.listings.length, 1);
   assert.ok(product.listings[0]._id instanceof mongoose.Types.ObjectId);
-  assert.equal(product.listings[0].store, 'csv');
+  assert.equal(product.listings[0].store, 'amazon');
   assert.equal(product.listings[0].accessStatus, 'pending');
 });
 

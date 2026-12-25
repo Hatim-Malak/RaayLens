@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from database import COLLECTION_REVIEWS
+from repositories import create_product_with_listing, find_listing_with_product
+from scrapers import FetchedPage, ScrapeStatus, scrape_listing_reviews
+
+FIXTURE_HTML = (
+    Path(__file__).resolve().parent / "fixtures" / "sample_reviews.html"
+).read_text(encoding="utf-8")
+
+APPROVED = ("amazon.in", "www.amazon.in", "flipkart.com", "www.flipkart.com")
+
+
+class StubFetcher:
+    def __init__(self, pages_by_url: dict[str, FetchedPage]):
+        self.pages_by_url = pages_by_url
+        self.calls: list[str] = []
+
+    def fetch(self, url: str) -> FetchedPage:
+        self.calls.append(url)
+        return self.pages_by_url[url]
+
+
+def test_scrape_saved_fixture_twice_without_duplicates(in_memory_db):
+    url = "https://www.amazon.in/product-reviews/B000TEST"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="RaayLens Buds",
+        model="RL-100",
+        variant="Matte Black",
+        store="amazon",
+        url=url,
+    )
+
+    fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=FIXTURE_HTML)})
+
+    run1 = scrape_listing_reviews(
+        in_memory_db,
+        str(listing_oid),
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+        is_test_data=True,
+    )
+    assert run1.status == ScrapeStatus.COMPLETED
+    assert run1.collected_count == 5
+    assert run1.save_summary is not None
+    assert run1.save_summary["inserted_count"] == 5
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
+
+    # Second scrape of the same page: zero duplicates
+    run2 = scrape_listing_reviews(
+        in_memory_db,
+        str(listing_oid),
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+        is_test_data=True,
+    )
+    assert run2.status == ScrapeStatus.COMPLETED
+    assert run2.save_summary is not None
+    assert run2.save_summary["inserted_count"] == 0
+    assert run2.save_summary["unchanged_count"] == 5
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
+
+    r03 = in_memory_db[COLLECTION_REVIEWS].find_one({"listingId": listing_oid, "externalReviewId": "R03"})
+    assert r03 is not None
+    assert r03["text"] == "आवाज़ बहुत अच्छी है।"
+    assert r03["rating"] == 5
+
+
+def test_blocked_site_stops_immediately_and_does_not_scrape(in_memory_db):
+    url = "https://www.amazon.in/product-reviews/B000BLOCKED"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="RaayLens Buds",
+        model="RL-100",
+        variant="Matte Black",
+        store="amazon",
+        url=url,
+    )
+
+    captcha_html = "<html><body><h4>Enter the characters you see below</h4></body></html>"
+    fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=captcha_html)})
+
+    result = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert result.status == ScrapeStatus.RESTRICTED
+    assert result.collected_count == 0
+    assert "captcha" in result.message.lower()
+    assert len(fetcher.calls) == 1
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 0
+
+    _, listing = find_listing_with_product(in_memory_db, listing_oid)
+    assert listing["accessStatus"] == "restricted"
+
+
+def test_partial_collection_when_second_page_is_blocked(in_memory_db):
+    page1_url = "https://www.amazon.in/product-reviews/B000PARTIAL?page=1"
+    page2_url = "https://www.amazon.in/product-reviews/B000PARTIAL?page=2"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="RaayLens Buds",
+        model="RL-100",
+        variant="Matte Black",
+        store="amazon",
+        url=page1_url,
+    )
+
+    page1_html = """
+    <html><body>
+      <div id="R10" data-hook="review">
+        <span data-hook="review-star-rating">4.0 out of 5 stars</span>
+        <span data-hook="review-date">2026-12-01</span>
+        <span data-hook="review-body">Clear audio.</span>
+      </div>
+      <li class="a-last"><a href="/product-reviews/B000PARTIAL?page=2">Next</a></li>
+    </body></html>
+    """
+    page2_html = "<html><body>Sign in to continue</body></html>"
+
+    fetcher = StubFetcher(
+        {
+            page1_url: FetchedPage(url=page1_url, final_url=page1_url, status_code=200, html=page1_html),
+            page2_url: FetchedPage(url=page2_url, final_url=page2_url, status_code=200, html=page2_html),
+        }
+    )
+
+    result = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert result.status == ScrapeStatus.PARTIAL
+    assert result.collected_count == 1
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 1
+
+
+def test_no_reviews_and_changed_page_layout_states(in_memory_db):
+    no_rev_url = "https://www.flipkart.com/product/p/itm-empty"
+    _, no_rev_listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="RaayLens Buds",
+        model="RL-100",
+        variant="White",
+        store="flipkart",
+        url=no_rev_url,
+    )
+    fetcher_empty = StubFetcher(
+        {
+            no_rev_url: FetchedPage(
+                url=no_rev_url,
+                final_url=no_rev_url,
+                status_code=200,
+                html="<html><body>No reviews yet for this item.</body></html>",
+            )
+        }
+    )
+    empty_res = scrape_listing_reviews(
+        in_memory_db,
+        no_rev_listing_oid,
+        fetcher=fetcher_empty,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert empty_res.status == ScrapeStatus.NO_REVIEWS
+    _, listing_empty = find_listing_with_product(in_memory_db, no_rev_listing_oid)
+    assert listing_empty["accessStatus"] == "no_reviews"
+
+    # Changed page layout -> PARSE_ERROR and preserves previous sample size
+    changed_url = "https://www.amazon.in/product-reviews/B000CHANGED"
+    _, changed_listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="RaayLens Buds",
+        model="RL-100",
+        variant="Blue",
+        store="amazon",
+        url=changed_url,
+    )
+    first_good = StubFetcher(
+        {changed_url: FetchedPage(url=changed_url, final_url=changed_url, status_code=200, html=FIXTURE_HTML)}
+    )
+    scrape_listing_reviews(
+        in_memory_db,
+        changed_listing_oid,
+        fetcher=first_good,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+
+    broken_layout = StubFetcher(
+        {
+            changed_url: FetchedPage(
+                url=changed_url,
+                final_url=changed_url,
+                status_code=200,
+                html="<html><body><div class='new-layout'>Unexpected DOM</div></body></html>",
+            )
+        }
+    )
+    err_res = scrape_listing_reviews(
+        in_memory_db,
+        changed_listing_oid,
+        fetcher=broken_layout,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert err_res.status == ScrapeStatus.PARSE_ERROR
+    _, listing_changed = find_listing_with_product(in_memory_db, changed_listing_oid)
+    assert listing_changed["accessStatus"] == "error"
+    assert listing_changed["lastSampleSize"] == 5

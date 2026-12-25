@@ -6,14 +6,14 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import Any, Literal
+from typing import Any
 
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HORIZONTAL_WS_PATTERN = re.compile(r"[ \t]+")
 
 
 class ReviewValidationError(ValueError):
-    """Raised when a review record fails normalization or field validation."""
+    """Raised when a scraped review fails normalization or field validation."""
 
     def __init__(self, field: str, message: str):
         super().__init__(message)
@@ -28,17 +28,17 @@ class NormalizedReview:
     rating: int | float | None
     review_date: datetime | None
     content_hash: str
-    source: Literal["csv", "scraper"] = "csv"
+    source: str = "scraper"
     is_test_data: bool = False
 
 
 def normalize_text(raw_text: Any) -> str:
     """
     Trim whitespace, preserve Hindi (Devanagari) and Hinglish text,
-    and reject empty or non-string review text.
+    and reject empty review text.
     """
     if raw_text is None:
-        raise ReviewValidationError("review_text", "Review text is required.")
+        raise ReviewValidationError("text", "Review text is required.")
     if not isinstance(raw_text, str):
         raw_text = str(raw_text)
 
@@ -48,7 +48,7 @@ def normalize_text(raw_text: Any) -> str:
     cleaned = "\n".join(line for line in lines if line != "" or len(lines) == 1).strip()
 
     if not cleaned:
-        raise ReviewValidationError("review_text", "Review text cannot be empty.")
+        raise ReviewValidationError("text", "Review text cannot be empty.")
     return cleaned
 
 
@@ -58,10 +58,7 @@ def compute_content_hash(normalized_text: str) -> str:
 
 
 def normalize_rating(raw_rating: Any) -> int | float | None:
-    """
-    Keep missing ratings as None (BSON null).
-    Validate optional ratings to be within [1, 5].
-    """
+    """Keep missing ratings as None (BSON null); validate present ratings in [1, 5]."""
     if raw_rating is None:
         return None
     if isinstance(raw_rating, bool):
@@ -90,7 +87,7 @@ def normalize_rating(raw_rating: Any) -> int | float | None:
 def normalize_review_date(raw_date: Any) -> datetime | None:
     """
     Keep missing dates as None (BSON null).
-    Require YYYY-MM-DD format and convert to UTC midnight datetime for BSON Date parity.
+    Convert YYYY-MM-DD / date / datetime to UTC midnight datetime for BSON Date parity.
     """
     if raw_date is None:
         return None
@@ -104,17 +101,17 @@ def normalize_review_date(raw_date: Any) -> datetime | None:
     if not s:
         return None
     if not DATE_PATTERN.match(s):
-        raise ReviewValidationError("review_date", f"Invalid date {raw_date!r}: expected YYYY-MM-DD.")
+        raise ReviewValidationError("reviewDate", f"Invalid date {raw_date!r}: expected YYYY-MM-DD.")
     try:
         parsed = datetime.strptime(s, "%Y-%m-%d")
     except ValueError as exc:
-        raise ReviewValidationError("review_date", f"Invalid calendar date {raw_date!r}.") from exc
+        raise ReviewValidationError("reviewDate", f"Invalid calendar date {raw_date!r}.") from exc
 
     return parsed.replace(tzinfo=timezone.utc)
 
 
 def normalize_external_review_id(raw_id: Any) -> str | None:
-    """Trim source review ID; return None when no stable ID exists."""
+    """Trim source review ID; return None when the source provides no stable ID."""
     if raw_id is None:
         return None
     s = str(raw_id).strip()
@@ -124,25 +121,22 @@ def normalize_external_review_id(raw_id: Any) -> str | None:
 def normalize_review_record(
     raw: dict[str, Any],
     *,
-    source: Literal["csv", "scraper"] = "csv",
+    source: str = "scraper",
     require_external_id: bool = False,
     is_test_data: bool = False,
 ) -> NormalizedReview:
-    """
-    Shared normalizer for both CSV imports and web scrapers.
-    """
-    raw_id = raw.get("review_id") if "review_id" in raw else raw.get("externalReviewId")
+    """Validate and normalize a scraped review dictionary into a NormalizedReview."""
+    raw_id = raw.get("externalReviewId") if "externalReviewId" in raw else raw.get("review_id")
     external_review_id = normalize_external_review_id(raw_id)
     if require_external_id and external_review_id is None:
-        raise ReviewValidationError("review_id", "Review ID is required.")
+        raise ReviewValidationError("externalReviewId", "Review ID is required.")
 
-    raw_text = raw.get("review_text") if "review_text" in raw else raw.get("text")
+    raw_text = raw.get("text") if "text" in raw else raw.get("review_text")
     text = normalize_text(raw_text)
 
-    raw_rating = raw.get("rating")
-    rating = normalize_rating(raw_rating)
+    rating = normalize_rating(raw.get("rating"))
 
-    raw_date = raw.get("review_date") if "review_date" in raw else raw.get("reviewDate")
+    raw_date = raw.get("reviewDate") if "reviewDate" in raw else raw.get("review_date")
     review_date = normalize_review_date(raw_date)
 
     return NormalizedReview(

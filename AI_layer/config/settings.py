@@ -9,7 +9,7 @@ load_dotenv()
 
 DEFAULT_MONGO_URI = "mongodb://127.0.0.1:27017/raaylens"
 DEFAULT_APPROVED_HOSTS = ("amazon.in", "www.amazon.in", "flipkart.com", "www.flipkart.com")
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 def _parse_hosts(raw_value: str | None) -> tuple[str, ...]:

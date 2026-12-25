@@ -121,7 +121,9 @@ def test_partial_collection_when_second_page_is_blocked(in_memory_db):
         <span data-hook="review-date">2026-12-01</span>
         <span data-hook="review-body">Clear audio.</span>
       </div>
-      <li class="a-last"><a href="/product-reviews/B000PARTIAL?page=2">Next</a></li>
+      <ul id="cm_cr-pagination_bar">
+        <li class="a-last"><a href="/product-reviews/B000PARTIAL?page=2">Next</a></li>
+      </ul>
     </body></html>
     """
     page2_html = "<html><body>Sign in to continue</body></html>"
@@ -218,3 +220,110 @@ def test_no_reviews_and_changed_page_layout_states(in_memory_db):
     _, listing_changed = find_listing_with_product(in_memory_db, changed_listing_oid)
     assert listing_changed["accessStatus"] == "error"
     assert listing_changed["lastSampleSize"] == 5
+
+
+def test_javascript_and_hash_pagination_links_are_ignored(in_memory_db):
+    url = "https://www.amazon.in/dp/B000JSNEXT"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="boAt Headphones",
+        model="B000JSNEXT",
+        variant="Default",
+        store="amazon",
+        url=url,
+    )
+    html = """
+    <html><body>
+      <div id="R01" data-hook="review">
+        <span data-hook="review-star-rating">4.0 out of 5 stars</span>
+        <span data-hook="review-date">2026-12-01</span>
+        <span data-hook="review-body">Clear sound and comfortable fit.</span>
+      </div>
+      <ul id="cm_cr-pagination_bar">
+        <li class="a-last"><a href="javascript:void(0)">Next</a></li>
+      </ul>
+      <a rel="next" href="#top">Back to top</a>
+    </body></html>
+    """
+    fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=html)})
+    result = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert result.status == ScrapeStatus.COMPLETED
+    assert result.collected_count == 1
+    assert len(fetcher.calls) == 1
+
+
+def test_empty_review_cards_with_no_text_do_not_report_completed(in_memory_db):
+    url = "https://www.amazon.in/dp/B000EMPTYCARDS"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="boAt Headphones",
+        model="B000EMPTYCARDS",
+        variant="Default",
+        store="amazon",
+        url=url,
+    )
+    html = """
+    <html><body>
+      <div id="R_EMPTY" data-hook="review">
+        <span data-hook="review-star-rating">4.0 out of 5 stars</span>
+      </div>
+    </body></html>
+    """
+    fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=html)})
+    result = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert result.status == ScrapeStatus.PARSE_ERROR
+    assert result.collected_count == 0
+
+
+def test_amazon_dp_review_rich_content_container_excludes_ui_noise(in_memory_db):
+    url = "https://www.amazon.in/dp/B0HKMXV1HX"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="boAt Headphones",
+        model="B0HKMXV1HX",
+        variant="Default",
+        store="amazon",
+        url=url,
+    )
+    html = """
+    <html><body>
+      <div id="R2K9SXO4JJQW2S" data-hook="review">
+        <i data-hook="review-star-rating"><span class="a-icon-alt">5 out of 5 stars</span></i>
+        <span data-hook="review-date">Reviewed in India on 21 December 2026</span>
+        <div data-hook="reviewText">
+          <div class="a-teaser-describedby-collapsed a-hidden">Brief content visible, double tap to read full content.</div>
+          <div data-hook="reviewRichContentContainer"><p><span>Excellent product. Battery backup is good.</span></p></div>
+          <div data-hook="reviewExpandButtonContainer"><span>Read more</span></div>
+        </div>
+      </div>
+    </body></html>
+    """
+    fetcher = StubFetcher({url: FetchedPage(url=url, final_url=url, status_code=200, html=html)})
+    result = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert result.status == ScrapeStatus.COMPLETED
+    assert result.collected_count == 1
+    saved = in_memory_db[COLLECTION_REVIEWS].find_one({"externalReviewId": "R2K9SXO4JJQW2S"})
+    assert saved is not None
+    assert saved["text"] == "Excellent product. Battery backup is good."
+    assert saved["rating"] == 5
+
+
+

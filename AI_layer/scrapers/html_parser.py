@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
@@ -16,6 +16,8 @@ TEXT_DATE_PATTERN = re.compile(r"\b(\d{1,2}\s+[A-Za-z]+\s+\d{4})\b")
 
 NO_REVIEW_MARKERS = (
     "no reviews yet",
+    "no customer reviews",
+    "there are no customer reviews",
     "there are 0 reviews",
     "0 customer reviews",
     "be the first to review",
@@ -36,10 +38,26 @@ STORE_PROFILES: dict[str, StoreSelectorProfile] = {
     "amazon": StoreSelectorProfile(
         card_selectors=('[data-hook="review"]', ".review-card"),
         id_attr="id",
-        text_selectors=('[data-hook="review-body"]', ".review-text-content", ".review-text"),
-        rating_selectors=('[data-hook="review-star-rating"]', ".review-rating", "[data-rating]"),
+        text_selectors=(
+            '[data-hook="reviewRichContentContainer"]',
+            '[data-hook="review-body"]',
+            '[data-hook="review-collapsed"]',
+            '[data-hook="reviewText"]',
+            ".review-text-content",
+            ".review-text",
+        ),
+        rating_selectors=(
+            '[data-hook="review-star-rating"]',
+            '[data-hook="cmps-review-star-rating"]',
+            ".review-rating",
+            "[data-rating]",
+        ),
         date_selectors=('[data-hook="review-date"]', ".review-date"),
-        next_page_selectors=("li.a-last a", 'a[rel="next"]'),
+        next_page_selectors=(
+            "#cm_cr-pagination_bar li.a-last a",
+            '#cm_cr-pagination_bar a[rel="next"]',
+            'a[rel="next"]',
+        ),
     ),
     "flipkart": StoreSelectorProfile(
         card_selectors=('[data-testid="review-card"]', ".review-card", "div.col.EPCmJX"),
@@ -52,7 +70,12 @@ STORE_PROFILES: dict[str, StoreSelectorProfile] = {
     "default": StoreSelectorProfile(
         card_selectors=('[data-hook="review"]', '[data-testid="review-card"]', ".review-card"),
         id_attr="data-review-id",
-        text_selectors=('[data-hook="review-body"]', '[data-testid="review-text"]', ".review-text"),
+        text_selectors=(
+            '[data-hook="reviewRichContentContainer"]',
+            '[data-hook="review-body"]',
+            '[data-testid="review-text"]',
+            ".review-text",
+        ),
         rating_selectors=('[data-hook="review-star-rating"]', '[data-testid="review-rating"]', ".review-rating"),
         date_selectors=('[data-hook="review-date"]', '[data-testid="review-date"]', ".review-date"),
         next_page_selectors=('a[rel="next"]', "a.next-page", "li.a-last a"),
@@ -121,6 +144,29 @@ def _extract_review_id(card: Tag, id_attr: str) -> str | None:
     return None
 
 
+def _extract_next_page_url(
+    soup: BeautifulSoup,
+    selectors: tuple[str, ...],
+    base_url: str,
+) -> str | None:
+    """Return the first real http/https pagination URL, ignoring javascript:/# links."""
+    for selector in selectors:
+        for tag in soup.select(selector):
+            raw_href = tag.get("href")
+            if not isinstance(raw_href, str):
+                continue
+            href = raw_href.strip()
+            if not href or href.startswith("#"):
+                continue
+            lowered = href.lower()
+            if lowered.startswith(("javascript:", "mailto:", "tel:")):
+                continue
+            resolved = urljoin(base_url, href)
+            if urlparse(resolved).scheme in {"http", "https"}:
+                return resolved
+    return None
+
+
 def parse_reviews_html(
     html: str,
     *,
@@ -161,13 +207,17 @@ def parse_reviews_html(
             }
         )
 
-    next_tag = _select_first_tag(soup, profile.next_page_selectors)
-    next_href = next_tag.get("href") if next_tag is not None else None
-    next_page_url = (
-        urljoin(base_url, str(next_href).strip())
-        if isinstance(next_href, str) and next_href.strip()
-        else None
-    )
+    if not reviews:
+        page_text = soup.get_text(" ", strip=True).lower()
+        explicitly_no_reviews = any(marker in page_text for marker in NO_REVIEW_MARKERS)
+        return ParsedPageResult(
+            reviews=[],
+            next_page_url=None,
+            explicitly_no_reviews=explicitly_no_reviews,
+            container_found=False,
+        )
+
+    next_page_url = _extract_next_page_url(soup, profile.next_page_selectors, base_url)
 
     return ParsedPageResult(
         reviews=reviews,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 from config import get_settings
 from .prompt_builder import build_batch_messages
@@ -58,8 +58,16 @@ def _parse_rate_limit_details(error: Exception) -> tuple[int | None, bool]:
     return retry_seconds, is_daily
 
 
+def _is_reasoning_model(model_name: str) -> bool:
+    lowered = model_name.lower()
+    return any(tag in lowered for tag in ("gpt-oss", "qwen", "r1"))
+
+
 class LangChainGroqClient:
-    """Thin wrapper over LangChain `ChatGroq` using structured JSON output."""
+    """
+    Thin wrapper over LangChain `ChatGroq` using native `json_schema` structured output
+    (avoiding Groq `tool_use_failed` errors) and low reasoning effort to save tokens.
+    """
 
     def __init__(
         self,
@@ -76,13 +84,27 @@ class LangChainGroqClient:
 
         from langchain_groq import ChatGroq
 
-        llm = ChatGroq(
-            api_key=resolved_key,
-            model=self.model_name,
-            temperature=0,
-            max_retries=0,
-        )
-        self._structured_llm = llm.with_structured_output(BatchAnalysisResponse)
+        llm_kwargs: dict[str, Any] = {
+            "api_key": resolved_key,
+            "model": self.model_name,
+            "temperature": 0,
+            "max_retries": 0,
+            "max_tokens": 2048,
+        }
+        if _is_reasoning_model(self.model_name):
+            llm_kwargs["reasoning_effort"] = "low"
+
+        llm = ChatGroq(**llm_kwargs)
+        try:
+            self._structured_llm = llm.with_structured_output(
+                BatchAnalysisResponse,
+                method="json_schema",
+            )
+        except Exception:
+            self._structured_llm = llm.with_structured_output(
+                BatchAnalysisResponse,
+                method="json_mode",
+            )
 
     def analyze_batch(self, batch_items: list[dict[str, str]]) -> BatchAnalysisResponse:
         messages = build_batch_messages(batch_items)

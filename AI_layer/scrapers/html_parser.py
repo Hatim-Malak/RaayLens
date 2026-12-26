@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -80,8 +81,18 @@ STORE_PROFILES: dict[str, StoreSelectorProfile] = {
         id_attr="data-review-id",
         text_selectors=(".user-review-reviewTextWrapper", '[data-testid="review-text"]', ".review-text"),
         rating_selectors=(".user-review-starRating", '[data-testid="review-rating"]', ".review-rating"),
-        date_selectors=(".user-review-left span", '[data-testid="review-date"]', ".review-date"),
-        next_page_selectors=('a[rel="next"]', "li.pagination-next a"),
+        date_selectors=(
+            ".user-review-left span:last-child",
+            ".user-review-left",
+            '[data-testid="review-date"]',
+            ".review-date",
+        ),
+        next_page_selectors=(
+            "a.detailed-reviews-allReviews",
+            'a[href*="/reviews/"]',
+            'a[rel="next"]',
+            "li.pagination-next a",
+        ),
     ),
     "default": StoreSelectorProfile(
         card_selectors=('[data-hook="review"]', '[data-testid="review-card"]', ".review-card"),
@@ -141,7 +152,8 @@ def _extract_date_iso(card: Tag, selectors: tuple[str, ...]) -> str | None:
     if iso_match:
         return iso_match.group(1)
 
-    text_match = TEXT_DATE_PATTERN.search(raw_text)
+    normalized_text = re.sub(r"\bsept\b", "Sep", raw_text, flags=re.IGNORECASE)
+    text_match = TEXT_DATE_PATTERN.search(normalized_text)
     if text_match:
         date_str = text_match.group(1)
         for fmt in ("%d %B %Y", "%d %b %Y"):
@@ -184,6 +196,15 @@ def _extract_next_page_url(
 
 
 def _extract_product_title(soup: BeautifulSoup) -> str | None:
+    pdp_title_tag = soup.select_one(".pdp-title")
+    pdp_name_tag = soup.select_one(".pdp-name")
+    if pdp_title_tag is not None and pdp_name_tag is not None:
+        brand = " ".join(pdp_title_tag.get_text(" ", strip=True).split())
+        name = " ".join(pdp_name_tag.get_text(" ", strip=True).split())
+        combined = name if name.lower().startswith(brand.lower()) else f"{brand} {name}".strip()
+        if combined and len(combined) >= 3:
+            return combined[:120]
+
     for selector in (
         "#productTitle",
         "h1.VU-ZEz",
@@ -200,7 +221,7 @@ def _extract_product_title(soup: BeautifulSoup) -> str | None:
             if text and len(text) >= 3:
                 return text[:120]
     if soup.title and soup.title.string:
-        raw_title = soup.title.string.strip()
+        raw_title = re.sub(r"^reviews?\s*[-:|]\s*", "", soup.title.string.strip(), flags=re.IGNORECASE)
         cleaned = re.split(
             r"\s*[:|\-]\s*(?:Amazon\.in|Flipkart\.com|Meesho|Myntra)",
             raw_title,
@@ -239,18 +260,29 @@ def parse_reviews_html(
         )
 
     reviews: list[dict[str, Any]] = []
+    store_key = store.strip().lower()
     for card in cards:
         text_tag = _select_first_tag(card, profile.text_selectors)
         text = text_tag.get_text(" ", strip=True) if text_tag is not None else ""
         if not text:
             continue
 
+        rating = _extract_rating(card, profile.rating_selectors)
+        review_date = _extract_date_iso(card, profile.date_selectors)
+        ext_id = _extract_review_id(card, profile.id_attr)
+
+        if ext_id is None and store_key == "myntra":
+            author_tag = card.select_one(".user-review-left span")
+            author = author_tag.get_text(" ", strip=True) if author_tag is not None else ""
+            raw_key = f"{author}|{review_date or ''}|{rating or ''}|{text}"
+            ext_id = f"myntra-{hashlib.sha256(raw_key.encode('utf-8')).hexdigest()[:16]}"
+
         reviews.append(
             {
-                "externalReviewId": _extract_review_id(card, profile.id_attr),
+                "externalReviewId": ext_id,
                 "text": text,
-                "rating": _extract_rating(card, profile.rating_selectors),
-                "reviewDate": _extract_date_iso(card, profile.date_selectors),
+                "rating": rating,
+                "reviewDate": review_date,
             }
         )
 

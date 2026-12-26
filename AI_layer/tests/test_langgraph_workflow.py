@@ -247,3 +247,31 @@ def test_workflow_respects_max_reviews_per_run_cap(in_memory_db):
     assert batch2.analyzed_count == 10
     assert batch2.pending_count == 2
 
+
+def test_transient_rate_limit_auto_waits_and_completes_without_pausing(in_memory_db):
+    _, listing_oid = _seed_reviews(in_memory_db, 15)
+    rate_limited_once = DeterministicFakeGroqClient(fail_on_call_number=2)
+    sleeps: list[float] = []
+
+    result = run_analysis_workflow(
+        in_memory_db,
+        listing_oid,
+        client=rate_limited_once,
+        max_batch_size=5,
+        auto_wait_max_seconds=75,
+        inter_batch_delay_seconds=1.5,
+        sleep_fn=sleeps.append,
+    )
+    assert result.status == "completed"
+    assert result.analyzed_count == 15
+    assert result.pending_count == 0
+    # 2 inter-batch delays (batch 2, batch 3) + 1 rate-limit wait (45 + 1 = 46s)
+    assert 46 in sleeps
+    assert sleeps.count(1.5) == 2
+
+    final_job = get_job(in_memory_db, result.job_id)
+    assert final_job["status"] == "completed"
+    assert final_job["failureReason"] is None
+    assert final_job["retryAfter"] is None
+
+

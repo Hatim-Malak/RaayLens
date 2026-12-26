@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, X } from 'lucide-react';
+import { CheckCircle, Clock, Refresh, RefreshDouble, WarningCircle, Xmark } from 'iconoir-react';
 import StatusBadge from './StatusBadge';
 
 const STAGE_TEXT = {
@@ -43,9 +43,14 @@ function getPercent(job) {
 
 export default function JobProgressBanner({ job, onRetry, onDismiss }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [autoResumeLeft, setAutoResumeLeft] = useState(null);
 
   const isActive = job?.status === 'active';
   const startedAt = job?.startedAt;
+  const retryAfter = job?.retryAfter;
+  const jobStatus = job?.status;
+  const jobListingId = job?.listingId;
+  const jobFailureReason = job?.failureReason || '';
 
   useEffect(() => {
     if (!isActive) return;
@@ -60,6 +65,35 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
     const id = setInterval(updateTick, 1000);
     return () => clearInterval(id);
   }, [isActive, startedAt]);
+
+  // Safety net: if a run ever ends in `paused` with a short non-daily retryAfter, auto-resume cleanly.
+  useEffect(() => {
+    const isDailyQuota = jobFailureReason.toLowerCase().includes('daily');
+    if (jobStatus !== 'paused' || isDailyQuota || !retryAfter || !jobListingId || !onRetry) {
+      setAutoResumeLeft(null);
+      return;
+    }
+
+    const targetMs = new Date(retryAfter).getTime();
+    const diffSec = Math.ceil((targetMs - Date.now()) / 1000);
+    if (!Number.isFinite(diffSec) || diffSec > 90) {
+      setAutoResumeLeft(null);
+      return;
+    }
+
+    let triggered = false;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setAutoResumeLeft(rem);
+      if (rem <= 0 && !triggered) {
+        triggered = true;
+        onRetry(jobListingId, 'next');
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [jobStatus, retryAfter, jobListingId, jobFailureReason, onRetry]);
 
   if (!job) return null;
 
@@ -102,20 +136,20 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           {isActive ? (
-            <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#0D6E6E]" />
+            <Refresh className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#0D6E6E]" strokeWidth={2} />
           ) : isCompleted ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#146C3B]" />
+            <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#146C3B]" strokeWidth={2} />
           ) : (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" />
+            <WarningCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318]" strokeWidth={2} />
           )}
 
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-[#141817]">{stageLabel}</span>
+              <span className="text-[15px] font-semibold text-[#141817]">{stageLabel}</span>
               <StatusBadge status={job.status} />
             </div>
 
-            <p className="tabular-nums mt-1 text-xs text-[#4B5553]">
+            <p className="tabular-nums mt-1 text-[13px] text-[#4B5553]">
               {progress.pagesVisited > 0 && `Page ${progress.pagesVisited} · `}
               {progress.scrapedCount > 0 && `${progress.scrapedCount} scraped · `}
               {progress.savedCount ?? 0} saved · {progress.analyzedCount ?? 0} analyzed
@@ -129,7 +163,7 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
             <span className="tabular-nums text-sm font-bold text-[#141817]">{percent}%</span>
             {isActive && (
               <div className="tabular-nums flex items-center justify-end gap-1 text-[11px] text-[#5A6260]">
-                <Clock className="h-3 w-3" />
+                <Clock className="h-3 w-3" strokeWidth={1.8} />
                 {etaText ? (
                   <span>~{etaText} left</span>
                 ) : (
@@ -145,7 +179,7 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
               onClick={() => onRetry(job.listingId)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-semibold text-[#141817] hover:bg-[#F6F7F5]"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshDouble className="h-3.5 w-3.5" strokeWidth={1.8} />
               Try again
             </button>
           )}
@@ -156,13 +190,12 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
               aria-label="Dismiss update"
               className="rounded-lg p-1 text-[#5A6260] hover:bg-[#F2F4F2] hover:text-[#141817]"
             >
-              <X className="h-4 w-4" />
+              <Xmark className="h-4 w-4" strokeWidth={1.8} />
             </button>
           )}
         </div>
       </div>
 
-      {/* Real progress bar */}
       <div
         className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#E4E7E4]"
         role="progressbar"
@@ -176,8 +209,7 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
         />
       </div>
 
-      {/* 3-step pipeline tracker */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span
           className={
             stepIndex === 1 && isActive
@@ -218,7 +250,12 @@ export default function JobProgressBanner({ job, onRetry, onDismiss }) {
       </div>
 
       {job.failureReason && (
-        <p className="mt-2.5 text-xs font-medium text-[#B42318]">{job.failureReason}</p>
+        <p className={`mt-2.5 text-[13px] font-medium ${isActive ? 'text-[#92400E]' : 'text-[#B42318]'}`}>
+          {job.failureReason}
+          {autoResumeLeft !== null && autoResumeLeft > 0
+            ? ` Auto-resuming in ${autoResumeLeft}s...`
+            : ''}
+        </p>
       )}
     </div>
   );

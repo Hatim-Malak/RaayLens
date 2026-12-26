@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import re
+from contextlib import nullcontext
 from typing import Callable
+from urllib.parse import urlparse
 
 from bson import ObjectId
 from pymongo.database import Database
@@ -19,6 +22,18 @@ from .base_scraper import PageFetcher, ScrapeRunResult, ScrapeStatus
 from .html_parser import parse_reviews_html
 from .playwright_fetcher import PlaywrightPageFetcher
 from .url_guard import UrlGuardError, validate_scrape_url
+
+
+def _resolve_myntra_reviews_url(url: str) -> str:
+    """Convert a Myntra product URL (/.../12027436/buy) to its all-reviews URL (/reviews/12027436)."""
+    parsed = urlparse(url)
+    path_lower = (parsed.path or "").lower()
+    if "/reviews/" in path_lower:
+        return url
+    for seg in (parsed.path or "").split("/"):
+        if re.fullmatch(r"\d{5,}", seg):
+            return f"{parsed.scheme}://{parsed.netloc}/reviews/{seg}"
+    return url
 
 
 def _finalize_with_partial_or_failure(
@@ -112,6 +127,8 @@ def scrape_listing_reviews(
             approved_hosts=hosts,
             resolve_dns=resolve_dns,
         )
+        if store.strip().lower() == "myntra":
+            current_url = _resolve_myntra_reviews_url(current_url)
     except UrlGuardError as exc:
         update_listing_collection_status(
             db,
@@ -131,7 +148,12 @@ def scrape_listing_reviews(
     active_fetcher = fetcher or PlaywrightPageFetcher(
         approved_hosts=hosts,
         timeout_ms=settings.scrape_timeout_ms,
+        headless=settings.scrape_headless,
+        proxy=settings.scrape_proxy_url,
+        humanize=settings.scrape_humanize,
+        context_max_pages=settings.scrape_context_max_pages,
     )
+    fetcher_scope = active_fetcher if hasattr(active_fetcher, "__enter__") else nullcontext(active_fetcher)
 
     existing_ids: set[str] = {
         doc["externalReviewId"]
@@ -146,125 +168,142 @@ def scrape_listing_reviews(
     has_more_reviews = False
     resume_next_url: str | None = None
 
-    while current_url and current_url not in visited_urls and pages_visited < page_limit:
-        if len(collected) >= review_limit:
-            has_more_reviews = True
-            resume_next_url = current_url
-            break
+    with fetcher_scope:
+        while current_url and current_url not in visited_urls and pages_visited < page_limit:
+            if len(collected) >= review_limit:
+                has_more_reviews = True
+                resume_next_url = current_url
+                break
 
-        try:
-            validate_scrape_url(current_url, approved_hosts=hosts, resolve_dns=resolve_dns)
-        except UrlGuardError as exc:
-            return _finalize_with_partial_or_failure(
-                db,
-                listing_oid=listing_oid,
-                store=store,
-                collected=collected,
-                pages_visited=pages_visited,
-                failure_status=ScrapeStatus.INVALID_URL,
-                listing_access_status="error",
-                message=f"Pagination target rejected: {exc}",
-                is_test_data=is_test_data,
-            )
-
-        visited_urls.add(current_url)
-        pages_visited += 1
-        page = active_fetcher.fetch(current_url)
-
-        access_check = detect_access_block(
-            status_code=page.status_code,
-            final_url=page.final_url,
-            html=page.html,
-            headers=page.headers,
-        )
-        if access_check.blocked:
-            is_rate_limit = access_check.reason == AccessBlockReason.RATE_LIMITED
-            return _finalize_with_partial_or_failure(
-                db,
-                listing_oid=listing_oid,
-                store=store,
-                collected=collected,
-                pages_visited=pages_visited,
-                failure_status=ScrapeStatus.RATE_LIMITED if is_rate_limit else ScrapeStatus.RESTRICTED,
-                listing_access_status="restricted",
-                message=access_check.message,
-                retry_after_seconds=access_check.retry_after_seconds,
-                is_test_data=is_test_data,
-            )
-
-        parsed = parse_reviews_html(page.html, store=store, base_url=page.final_url)
-
-        if pages_visited == 1 and parsed.product_title:
-            maybe_update_product_title_from_scrape(db, product_doc, parsed.product_title)
-
-        if parsed.explicitly_no_reviews and pages_visited == 1:
-            update_listing_collection_status(
-                db,
-                listing_oid,
-                access_status="no_reviews",
-                sample_size=0,
-            )
-            return ScrapeRunResult(
-                status=ScrapeStatus.NO_REVIEWS,
-                listing_id=str(listing_oid),
-                store=store,
-                collected_count=0,
-                pages_visited=pages_visited,
-                message="No reviews yet for this listing.",
-            )
-
-        if not parsed.container_found:
-            return _finalize_with_partial_or_failure(
-                db,
-                listing_oid=listing_oid,
-                store=store,
-                collected=collected,
-                pages_visited=pages_visited,
-                failure_status=ScrapeStatus.PARSE_ERROR,
-                listing_access_status="error",
-                message="Could not read reviews from the page.",
-                is_test_data=is_test_data,
-            )
-
-        page_had_uncollected = False
-        for raw_review in parsed.reviews:
             try:
-                normalized = normalize_review_record(
-                    raw_review,
-                    source="scraper",
-                    require_external_id=False,
+                validate_scrape_url(current_url, approved_hosts=hosts, resolve_dns=resolve_dns)
+            except UrlGuardError as exc:
+                return _finalize_with_partial_or_failure(
+                    db,
+                    listing_oid=listing_oid,
+                    store=store,
+                    collected=collected,
+                    pages_visited=pages_visited,
+                    failure_status=ScrapeStatus.INVALID_URL,
+                    listing_access_status="error",
+                    message=f"Pagination target rejected: {exc}",
                     is_test_data=is_test_data,
                 )
-            except ReviewValidationError:
-                continue
 
-            ext_id = normalized.external_review_id
-            if ext_id is not None:
-                if ext_id in existing_ids or ext_id in seen_in_run:
+            visited_urls.add(current_url)
+            pages_visited += 1
+            use_infinite_scroll = (
+                store.strip().lower() == "myntra"
+                and "/reviews/" in urlparse(current_url).path.lower()
+                and hasattr(active_fetcher, "fetch_with_scroll")
+            )
+            if use_infinite_scroll:
+                saved_in_db = db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid})
+                target_cards = max(len(existing_ids), saved_in_db) + review_limit + 6
+                max_scrolls = max(10, (target_cards // 10) + 4)
+                page = active_fetcher.fetch_with_scroll(
+                    current_url,
+                    card_selector=".user-review-userReviewWrapper",
+                    target_cards=target_cards,
+                    max_scrolls=max_scrolls,
+                )
+            else:
+                page = active_fetcher.fetch(current_url)
+
+            access_check = detect_access_block(
+                status_code=page.status_code,
+                final_url=page.final_url,
+                html=page.html,
+                headers=page.headers,
+            )
+            if access_check.blocked:
+                is_rate_limit = access_check.reason == AccessBlockReason.RATE_LIMITED
+                return _finalize_with_partial_or_failure(
+                    db,
+                    listing_oid=listing_oid,
+                    store=store,
+                    collected=collected,
+                    pages_visited=pages_visited,
+                    failure_status=ScrapeStatus.RATE_LIMITED if is_rate_limit else ScrapeStatus.RESTRICTED,
+                    listing_access_status="restricted",
+                    message=access_check.message,
+                    retry_after_seconds=access_check.retry_after_seconds,
+                    is_test_data=is_test_data,
+                )
+
+            parsed = parse_reviews_html(page.html, store=store, base_url=page.final_url)
+
+            if pages_visited == 1 and parsed.product_title:
+                maybe_update_product_title_from_scrape(db, product_doc, parsed.product_title)
+
+            if parsed.explicitly_no_reviews and pages_visited == 1:
+                update_listing_collection_status(
+                    db,
+                    listing_oid,
+                    access_status="no_reviews",
+                    sample_size=0,
+                )
+                return ScrapeRunResult(
+                    status=ScrapeStatus.NO_REVIEWS,
+                    listing_id=str(listing_oid),
+                    store=store,
+                    collected_count=0,
+                    pages_visited=pages_visited,
+                    message="No reviews yet for this listing.",
+                )
+
+            if not parsed.container_found:
+                return _finalize_with_partial_or_failure(
+                    db,
+                    listing_oid=listing_oid,
+                    store=store,
+                    collected=collected,
+                    pages_visited=pages_visited,
+                    failure_status=ScrapeStatus.PARSE_ERROR,
+                    listing_access_status="error",
+                    message="Could not read reviews from the page.",
+                    is_test_data=is_test_data,
+                )
+
+            page_had_uncollected = False
+            for raw_review in parsed.reviews:
+                try:
+                    normalized = normalize_review_record(
+                        raw_review,
+                        source="scraper",
+                        require_external_id=False,
+                        is_test_data=is_test_data,
+                    )
+                except ReviewValidationError:
                     continue
-                if len(collected) >= review_limit:
+
+                ext_id = normalized.external_review_id
+                if ext_id is not None:
+                    if ext_id in existing_ids or ext_id in seen_in_run:
+                        continue
+                    if len(collected) >= review_limit:
+                        page_had_uncollected = True
+                        continue
+                    seen_in_run.add(ext_id)
+                elif len(collected) >= review_limit:
                     page_had_uncollected = True
                     continue
-                seen_in_run.add(ext_id)
-            elif len(collected) >= review_limit:
-                page_had_uncollected = True
-                continue
 
-            collected.append(normalized)
+                collected.append(normalized)
 
-        next_url = parsed.next_page_url or ""
-        if len(collected) >= review_limit and (page_had_uncollected or next_url):
-            has_more_reviews = True
-            resume_next_url = current_url if page_had_uncollected else next_url
+            next_url = parsed.next_page_url or ""
+            if len(collected) >= review_limit and (page_had_uncollected or next_url):
+                has_more_reviews = True
+                resume_next_url = current_url if page_had_uncollected else next_url
 
-        if on_page_progress is not None:
-            will_continue = bool(next_url) and len(collected) < review_limit and pages_visited < page_limit
-            on_page_progress(pages_visited, page_limit, len(collected), will_continue)
+            if on_page_progress is not None:
+                will_continue = bool(next_url) and len(collected) < review_limit and pages_visited < page_limit
+                on_page_progress(pages_visited, page_limit, len(collected), will_continue)
 
-        if has_more_reviews:
-            break
+            if has_more_reviews:
+                break
 
-        current_url = next_url
+            current_url = next_url
 
     if not has_more_reviews and current_url and pages_visited >= page_limit:
         has_more_reviews = True

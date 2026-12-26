@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { NavArrowDown, NavArrowUp, Xmark } from 'iconoir-react';
 import toast from 'react-hot-toast';
 import useAnalyticsStore from '../Stores/useAnalyticsStore';
 import useJobStore from '../Stores/useJobStore';
@@ -19,39 +19,23 @@ function previewUrlDetails(rawUrl) {
         (s) => s.toLowerCase() === 'dp' || s.toLowerCase() === 'product-reviews'
       );
       const asin = dpIdx >= 0 && segments[dpIdx + 1] ? segments[dpIdx + 1].toUpperCase() : null;
-      return {
-        supported: true,
-        storeLabel: 'Amazon India',
-        id: asin,
-      };
+      return { supported: true, storeLabel: 'Amazon India', id: asin };
     }
 
     if (host === 'flipkart.com' || host === 'www.flipkart.com') {
       const pid = parsed.searchParams.get('pid');
-      return {
-        supported: true,
-        storeLabel: 'Flipkart',
-        id: pid,
-      };
+      return { supported: true, storeLabel: 'Flipkart', id: pid };
     }
 
     if (host === 'meesho.com' || host === 'www.meesho.com') {
       const pIdx = segments.findIndex((s) => s.toLowerCase() === 'p');
       const code = pIdx >= 0 && segments[pIdx + 1] ? segments[pIdx + 1].toUpperCase() : null;
-      return {
-        supported: true,
-        storeLabel: 'Meesho',
-        id: code,
-      };
+      return { supported: true, storeLabel: 'Meesho', id: code };
     }
 
     if (host === 'myntra.com' || host === 'www.myntra.com') {
       const numSeg = segments.find((s) => /^\d{5,}$/.test(s)) || null;
-      return {
-        supported: true,
-        storeLabel: 'Myntra',
-        id: numSeg,
-      };
+      return { supported: true, storeLabel: 'Myntra', id: numSeg };
     }
 
     return { supported: false };
@@ -144,9 +128,7 @@ export default function AddProductDrawer({ open, onClose, onCreated, prefillProd
           });
           toast.success('Product added — collecting & analyzing reviews now.');
         } catch (refreshErr) {
-          toast(
-            `Product saved. ${refreshErr.message || 'Click Scrape & Analyze to start.'}`
-          );
+          toast(`Product saved. ${refreshErr.message || 'Click Scrape & Analyze to start.'}`);
         }
       }
     } catch (err) {
@@ -168,7 +150,7 @@ export default function AddProductDrawer({ open, onClose, onCreated, prefillProd
               {prefillProduct ? 'Attach another store link' : 'Add a product'}
             </h2>
             <p className="text-xs text-[#5A6260]">
-              Paste an Amazon India, Flipkart, Meesho, or Myntra link — processes 50 reviews per run to save AI tokens.
+              Paste an Amazon India, Flipkart, Meesho, or Myntra link — processes 50 reviews per run.
             </p>
           </div>
           <button
@@ -177,7 +159,7 @@ export default function AddProductDrawer({ open, onClose, onCreated, prefillProd
             aria-label="Close panel"
             className="rounded-lg p-1.5 text-[#5A6260] hover:bg-[#F2F4F2] hover:text-[#141817]"
           >
-            <X className="h-5 w-5" />
+            <Xmark className="h-5 w-5" strokeWidth={1.8} />
           </button>
         </div>
 
@@ -224,9 +206,9 @@ export default function AddProductDrawer({ open, onClose, onCreated, prefillProd
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5A6260] hover:text-[#141817]"
               >
                 {showDetails ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <NavArrowUp className="h-3.5 w-3.5" strokeWidth={1.8} />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <NavArrowDown className="h-3.5 w-3.5" strokeWidth={1.8} />
                 )}
                 Customize product name or variant (optional)
               </button>

@@ -5,48 +5,18 @@ import DashboardPage from './Pages/DashboardPage';
 import ProductsPage from './Pages/ProductsPage';
 import ReviewsPage from './Pages/ReviewsPage';
 
-function WithShell({ children }) {
-  return <AppShell>{children}</AppShell>;
-}
-
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <WithShell>
-              <DashboardPage />
-            </WithShell>
-          }
-        />
-        <Route
-          path="/products"
-          element={
-            <WithShell>
-              <ProductsPage />
-            </WithShell>
-          }
-        />
-        <Route
-          path="/products/:productId"
-          element={
-            <WithShell>
-              <DashboardPage />
-            </WithShell>
-          }
-        />
-        <Route
-          path="/products/:productId/reviews"
-          element={
-            <WithShell>
-              <ReviewsPage />
-            </WithShell>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AppShell>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/products/:productId" element={<DashboardPage />} />
+          <Route path="/products/:productId/reviews" element={<ReviewsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AppShell>
       <Toaster position="top-right" />
     </BrowserRouter>
   );

@@ -116,10 +116,16 @@ def detect_access_block(
         )
 
     if status_code in {401, 403} or any(marker in lowered_html for marker in ACCESS_DENIED_MARKERS):
+        is_cdn_bot_block = "edgesuite.net" in lowered_html or "you don't have permission to access" in lowered_html
+        detail = (
+            " (CDN anti-bot protection blocked automated browser requests; an interactive browser may open normally.)"
+            if is_cdn_bot_block
+            else ""
+        )
         return AccessCheckResult(
             blocked=True,
             reason=AccessBlockReason.ACCESS_DENIED,
-            message=f"Access restricted: store denied access (HTTP {status_code or 'blocked'}). Scraping stopped.",
+            message=f"Access restricted: store denied access (HTTP {status_code or 'blocked'}). Scraping stopped.{detail}",
         )
 
     return AccessCheckResult(

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { NavArrowLeft, NavArrowRight, Xmark } from 'iconoir-react';
+import { ReviewsSkeleton } from '../Components/DashboardSkeleton';
 import FilterBar from '../Components/FilterBar';
 import ReviewCard from '../Components/ReviewCard';
 import useAnalyticsStore from '../Stores/useAnalyticsStore';
@@ -13,9 +14,11 @@ export default function ReviewsPage() {
   const { products } = useProductStore();
   const {
     reviewsData,
+    reviewsProductId,
     filters,
     loadingReviews,
     error,
+    prepareForProduct,
     setFilter,
     resetFilters,
     fetchReviews,
@@ -26,6 +29,7 @@ export default function ReviewsPage() {
 
   useEffect(() => {
     if (productId) {
+      prepareForProduct(productId);
       fetchReviews(productId, { page, limit: 50 }).catch(() => {});
     }
   }, [
@@ -37,6 +41,7 @@ export default function ReviewsPage() {
     filters.sentiment,
     filters.from,
     filters.to,
+    prepareForProduct,
     fetchReviews,
   ]);
 
@@ -68,11 +73,11 @@ export default function ReviewsPage() {
         <div className="inline-flex rounded-lg border border-[#D4D8D4] bg-white p-1">
           <Link
             to={`/products/${productId}`}
-            className="rounded-md px-3 py-1.5 text-xs font-medium text-[#4B5553] transition hover:text-[#141817]"
+            className="rounded-md px-3.5 py-1.5 text-[13px] font-medium text-[#4B5553] transition hover:text-[#141817]"
           >
             Overview &amp; Complaints
           </Link>
-          <span className="rounded-md bg-[#E8F3F3] px-3 py-1.5 text-xs font-semibold text-[#0A4D4D]">
+          <span className="rounded-md bg-[#E8F3F3] px-3.5 py-1.5 text-[13px] font-semibold text-[#0A4D4D]">
             All Reviews ({reviewsData.total})
           </span>
         </div>
@@ -94,7 +99,7 @@ export default function ReviewsPage() {
             className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F3F3] px-3 py-1 text-xs font-semibold text-[#0A4D4D] hover:bg-[#D7EBEB]"
           >
             Topic: {filters.feature}
-            <X className="h-3.5 w-3.5" />
+            <Xmark className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
@@ -106,8 +111,8 @@ export default function ReviewsPage() {
       )}
 
       <div className="rounded-xl border border-[#E4E7E4] bg-white p-6">
-        {loadingReviews ? (
-          <div className="py-12 text-center text-sm text-[#5A6260]">Loading reviews...</div>
+        {loadingReviews || (productId && reviewsProductId !== productId && !error) ? (
+          <ReviewsSkeleton />
         ) : reviewsData.reviews.length === 0 ? (
           <div className="py-12 text-center text-sm text-[#5A6260]">
             No reviews match the selected filters.
@@ -133,7 +138,7 @@ export default function ReviewsPage() {
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="inline-flex items-center gap-1 rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 font-medium text-[#141817] hover:bg-[#F6F7F5] disabled:opacity-50"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <NavArrowLeft className="h-3.5 w-3.5" />
               Previous
             </button>
             <button
@@ -143,7 +148,7 @@ export default function ReviewsPage() {
               className="inline-flex items-center gap-1 rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 font-medium text-[#141817] hover:bg-[#F6F7F5] disabled:opacity-50"
             >
               Next
-              <ChevronRight className="h-3.5 w-3.5" />
+              <NavArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

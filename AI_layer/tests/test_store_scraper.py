@@ -389,5 +389,81 @@ def test_batched_scraping_resumes_next_batch_without_re_scraping_old_reviews(in_
     assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
 
 
+def test_myntra_pdp_resolves_to_all_reviews_and_deduplicates_without_dom_ids(in_memory_db):
+    myntra_hosts = ("myntra.com", "www.myntra.com")
+    pdp_url = "https://www.myntra.com/tshirts/levis/levis-men-pure-cotton-tshirt/12027436/buy"
+    reviews_url = "https://www.myntra.com/reviews/12027436"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="Levis Men Pure Cotton Tshirt",
+        model="12027436",
+        variant="Default",
+        store="myntra",
+        url=pdp_url,
+    )
+
+    myntra_reviews_html = """
+    <html>
+      <head><title>Review - Levis Men Soft Pure Cotton Round Neck Half Sleeve Tshirt</title></head>
+      <body>
+        <h1 class="pdp-title">Levis</h1>
+        <p class="pdp-name">Men Soft Pure Cotton Tshirt</p>
+        <div class="user-review-userReviewWrapper">
+          <span class="user-review-starRating">5</span>
+          <div class="user-review-reviewTextWrapper">Super soft fabric and comfortable fit.</div>
+          <div class="user-review-left"><span>Moh Eajaz</span><span>27 Sept 2026</span></div>
+        </div>
+        <div class="user-review-userReviewWrapper">
+          <span class="user-review-starRating">2</span>
+          <div class="user-review-reviewTextWrapper">Color faded slightly after first wash.</div>
+          <div class="user-review-left"><span>Aman Verma</span><span>15 Aug 2026</span></div>
+        </div>
+      </body>
+    </html>
+    """
+    fetcher = StubFetcher(
+        {
+            reviews_url: FetchedPage(
+                url=reviews_url,
+                final_url=reviews_url,
+                status_code=200,
+                html=myntra_reviews_html,
+            )
+        }
+    )
+
+    run1 = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=myntra_hosts,
+        resolve_dns=False,
+    )
+    assert fetcher.calls == [reviews_url]
+    assert run1.status == ScrapeStatus.COMPLETED
+    assert run1.collected_count == 2
+
+    saved_docs = list(in_memory_db[COLLECTION_REVIEWS].find({"listingId": listing_oid}))
+    assert len(saved_docs) == 2
+    assert all(str(doc["externalReviewId"]).startswith("myntra-") for doc in saved_docs)
+    assert any(
+        doc["reviewDate"].strftime("%Y-%m-%d") == "2026-09-27"
+        for doc in saved_docs
+        if doc["reviewDate"] is not None
+    )
+
+    # Second run against the same Myntra cards must skip already-saved synthetic IDs
+    run2 = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        approved_hosts=myntra_hosts,
+        resolve_dns=False,
+    )
+    assert run2.collected_count == 0
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 2
+
+
+
 
 

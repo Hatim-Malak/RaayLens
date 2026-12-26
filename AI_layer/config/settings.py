@@ -45,6 +45,16 @@ class Settings:
     batch_size: int
     max_review_chars: int
     max_batch_chars: int
+    scrape_headless: bool = True
+    scrape_proxy_url: str | None = None
+    scrape_humanize: bool = True
+    scrape_context_max_pages: int = 5
+
+
+def _parse_bool(raw_value: str | None, *, default: bool) -> bool:
+    if raw_value is None or not raw_value.strip():
+        return default
+    return raw_value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def get_settings() -> Settings:
@@ -58,7 +68,11 @@ def get_settings() -> Settings:
         approved_scrape_hosts=_parse_hosts(os.getenv("APPROVED_SCRAPE_HOSTS")),
         groq_api_key=os.getenv("GROQ_API_KEY") or None,
         groq_model=os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL,
-        batch_size=max(1, int(os.getenv("BATCH_SIZE") or "5")),
-        max_review_chars=max(150, int(os.getenv("MAX_REVIEW_CHARS") or "600")),
-        max_batch_chars=max(400, int(os.getenv("MAX_BATCH_CHARS") or "2400")),
+        batch_size=max(1, int(os.getenv("BATCH_SIZE") or "10")),
+        max_review_chars=max(150, int(os.getenv("MAX_REVIEW_CHARS") or "480")),
+        max_batch_chars=max(400, int(os.getenv("MAX_BATCH_CHARS") or "3000")),
+        scrape_headless=_parse_bool(os.getenv("SCRAPE_HEADLESS"), default=True),
+        scrape_proxy_url=(os.getenv("SCRAPE_PROXY_URL") or "").strip() or None,
+        scrape_humanize=_parse_bool(os.getenv("SCRAPE_HUMANIZE"), default=True),
+        scrape_context_max_pages=max(1, int(os.getenv("SCRAPE_CONTEXT_MAX_PAGES") or "5")),
     )

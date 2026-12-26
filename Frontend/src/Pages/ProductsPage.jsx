@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus } from 'iconoir-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import AddProductDrawer from '../Components/AddProductDrawer';
+import { ProductsListSkeleton } from '../Components/DashboardSkeleton';
 import JobProgressBanner from '../Components/JobProgressBanner';
 import ProductCard from '../Components/ProductCard';
 import useJobStore from '../Stores/useJobStore';
@@ -50,10 +51,10 @@ export default function ProductsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#141817]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#141817] sm:text-[26px]">
             All Products &amp; Links
           </h1>
-          <p className="mt-0.5 text-sm text-[#5A6260]">
+          <p className="mt-1 text-sm text-[#4B5553]">
             Manage store listings across Amazon India, Flipkart, Meesho, and Myntra (50 reviews per batch).
           </p>
         </div>
@@ -82,7 +83,7 @@ export default function ProductsPage() {
       )}
 
       {loading && products.length === 0 ? (
-        <div className="py-12 text-center text-sm text-[#5A6260]">Loading saved products...</div>
+        <ProductsListSkeleton />
       ) : products.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#D4D8D4] bg-white p-10 text-center text-sm text-[#5A6260]">
           No products added yet. Click <strong>Add Product</strong> above to start.

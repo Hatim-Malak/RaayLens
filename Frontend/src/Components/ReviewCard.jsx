@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react';
+import { StarSolid } from 'iconoir-react';
 import StatusBadge from './StatusBadge';
 
 function formatReviewDate(value) {
@@ -18,7 +18,7 @@ export default function ReviewCard({ review }) {
         <div className="flex flex-wrap items-center gap-2.5">
           {review.rating !== null && review.rating !== undefined && (
             <span className="tabular-nums inline-flex items-center gap-1 text-sm font-semibold text-[#141817]">
-              <Star className="h-3.5 w-3.5 fill-[#D97706] text-[#D97706]" />
+              <StarSolid className="h-3.5 w-3.5 text-[#D97706]" />
               {review.rating}
             </span>
           )}
@@ -40,7 +40,7 @@ export default function ReviewCard({ review }) {
         )}
       </div>
 
-      <p className="mt-2.5 max-w-[68ch] whitespace-pre-line text-[15px] leading-relaxed text-[#141817]">
+      <p className="mt-2.5 max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed text-[#141817]">
         {review.text}
       </p>
 

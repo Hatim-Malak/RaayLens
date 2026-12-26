@@ -46,7 +46,7 @@ export default function StatusBadge({ status, label }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${style}`}
+      className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[13px] font-medium ${style}`}
     >
       {text}
     </span>

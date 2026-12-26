@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { Refresh } from 'iconoir-react';
 
 const FEATURE_OPTIONS = [
   'battery life',
@@ -27,12 +27,12 @@ export default function FilterBar({
       : FEATURE_OPTIONS;
 
   return (
-    <div className="flex flex-wrap items-center gap-2.5">
+    <div className="flex flex-wrap items-center gap-2">
       <select
         aria-label="Filter by store"
         value={filters.store}
         onChange={(e) => onChangeFilter('store', e.target.value)}
-        className="rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+        className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-3 py-1.5 text-[13px] font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
       >
         <option value="">All stores</option>
         {stores.map((s) => (
@@ -46,7 +46,7 @@ export default function FilterBar({
         aria-label="Filter by star rating"
         value={filters.rating}
         onChange={(e) => onChangeFilter('rating', e.target.value)}
-        className="rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+        className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-3 py-1.5 text-[13px] font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
       >
         <option value="">All ratings</option>
         {[5, 4, 3, 2, 1].map((r) => (
@@ -62,7 +62,7 @@ export default function FilterBar({
             aria-label="Filter by topic"
             value={filters.feature}
             onChange={(e) => onChangeFilter('feature', e.target.value)}
-            className="rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+            className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-3 py-1.5 text-[13px] font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
           >
             <option value="">All topics</option>
             {topicOptions.map((f) => (
@@ -76,7 +76,7 @@ export default function FilterBar({
             aria-label="Filter by mood"
             value={filters.sentiment}
             onChange={(e) => onChangeFilter('sentiment', e.target.value)}
-            className="rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+            className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-3 py-1.5 text-[13px] font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
           >
             <option value="">All moods</option>
             <option value="positive">Positive</option>
@@ -92,24 +92,24 @@ export default function FilterBar({
         aria-label="From date"
         value={filters.from}
         onChange={(e) => onChangeFilter('from', e.target.value)}
-        className="rounded-lg border border-[#D4D8D4] bg-white px-2.5 py-1.5 text-xs text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+        className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-2.5 py-1.5 text-[13px] text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
       />
-      <span className="text-xs text-[#68726F]">to</span>
+      <span className="text-[13px] text-[#5A6260]">to</span>
       <input
         type="date"
         aria-label="To date"
         value={filters.to}
         onChange={(e) => onChangeFilter('to', e.target.value)}
-        className="rounded-lg border border-[#D4D8D4] bg-white px-2.5 py-1.5 text-xs text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
+        className="rounded-lg border border-[#D4D8D4] bg-[#F8FAF9] px-2.5 py-1.5 text-[13px] text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
       />
 
       {hasActiveFilters && (
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D6E6E] hover:bg-[#E8F3F3]"
+          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-[#0D6E6E] hover:bg-[#E8F3F3]"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
+          <Refresh className="h-3.5 w-3.5" strokeWidth={1.8} />
           Reset
         </button>
       )}

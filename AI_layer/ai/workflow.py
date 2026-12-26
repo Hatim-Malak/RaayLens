@@ -71,6 +71,11 @@ def _with_scrape_meta(
 def build_analysis_graph(
     db: Database,
     client: BatchAnalyzerClient,
+    *,
+    auto_wait_max_seconds: int = 0,
+    max_rate_limit_retries: int = 4,
+    inter_batch_delay_seconds: float = 0.0,
+    sleep_fn=time.sleep,
 ):
     """
     Build the LangGraph StateGraph that loads pending reviews, analyzes them
@@ -164,37 +169,94 @@ def build_analysis_graph(
         batch = batches[batch_index]
         payload = [{"id": item["id"], "text": item["prepared_text"]} for item in batch]
 
-        try:
-            outcome = analyze_batch_with_retry(client, payload)
-        except GroqRateLimitError as exc:
-            now = datetime.now(timezone.utc)
-            retry_at = (
-                now + timedelta(seconds=exc.retry_after_seconds)
-                if exc.retry_after_seconds is not None
-                else None
-            )
-            reason = (
-                "Groq daily token quota reached. Job paused until quota resets."
-                if exc.is_daily_quota
-                else "Groq rate limit reached. Job paused; resume after retry window."
-            )
-            progress = count_listing_review_statuses(db, listing_id)
-            update_job_state(
-                db,
-                job_id,
-                stage="paused",
-                status="paused",
-                progress=progress,
-                completed_batch_ids=completed_batch_ids,
-                retry_after=retry_at,
-                failure_reason=reason,
-            )
-            return {
-                "halted": True,
-                "final_status": "paused",
-                "retry_after_seconds": exc.retry_after_seconds,
-                "message": reason,
-            }
+        if batch_index > 0 and inter_batch_delay_seconds > 0:
+            sleep_fn(inter_batch_delay_seconds)
+
+        outcome = None
+        for attempt in range(max_rate_limit_retries + 1):
+            try:
+                outcome = analyze_batch_with_retry(client, payload)
+                break
+            except GroqRateLimitError as exc:
+                now = datetime.now(timezone.utc)
+                can_auto_wait = (
+                    not exc.is_daily_quota
+                    and auto_wait_max_seconds > 0
+                    and (exc.retry_after_seconds is None or exc.retry_after_seconds <= auto_wait_max_seconds)
+                    and attempt < max_rate_limit_retries
+                )
+                if can_auto_wait:
+                    wait_seconds = min(
+                        max(int(exc.retry_after_seconds or 12) + 1, 3),
+                        auto_wait_max_seconds,
+                    )
+                    retry_at = now + timedelta(seconds=wait_seconds)
+                    counts = count_listing_review_statuses(db, listing_id)
+                    saved_total = max(counts.get("savedCount", 0), 1)
+                    done_total = counts.get("analyzedCount", 0) + counts.get("flaggedCount", 0)
+                    pct = 40 + int(55 * (done_total / saved_total))
+                    rem_batches = max(1, len(batches) - batch_index)
+                    cooldown_progress = _with_scrape_meta(
+                        db,
+                        job_id,
+                        counts,
+                        percent_complete=min(95, max(40, pct)),
+                        estimated_remaining_seconds=wait_seconds + rem_batches * 4,
+                    )
+                    update_job_state(
+                        db,
+                        job_id,
+                        stage="analyzing",
+                        status="active",
+                        progress=cooldown_progress,
+                        completed_batch_ids=completed_batch_ids,
+                        retry_after=retry_at,
+                        failure_reason=(
+                            f"Groq rate limit cooldown — automatically resuming in {wait_seconds}s "
+                            f"(retry {attempt + 1}/{max_rate_limit_retries})."
+                        ),
+                    )
+                    sleep_fn(wait_seconds)
+                    update_job_state(
+                        db,
+                        job_id,
+                        stage="analyzing",
+                        status="active",
+                        completed_batch_ids=completed_batch_ids,
+                        retry_after=None,
+                        failure_reason=None,
+                    )
+                    continue
+
+                retry_at = (
+                    now + timedelta(seconds=exc.retry_after_seconds)
+                    if exc.retry_after_seconds is not None
+                    else None
+                )
+                reason = (
+                    "Groq daily token quota reached. Job paused until quota resets."
+                    if exc.is_daily_quota
+                    else "Groq rate limit reached. Job paused; resume after retry window."
+                )
+                progress = count_listing_review_statuses(db, listing_id)
+                update_job_state(
+                    db,
+                    job_id,
+                    stage="paused",
+                    status="paused",
+                    progress=progress,
+                    completed_batch_ids=completed_batch_ids,
+                    retry_after=retry_at,
+                    failure_reason=reason,
+                )
+                return {
+                    "halted": True,
+                    "final_status": "paused",
+                    "retry_after_seconds": exc.retry_after_seconds,
+                    "message": reason,
+                }
+
+        assert outcome is not None
 
         labels_by_id = {
             rid: to_mongo_labels(item)
@@ -350,6 +412,10 @@ def run_analysis_workflow(
     max_review_chars: int | None = None,
     max_reviews_per_run: int | None = None,
     interrupt_after_batches: int | None = None,
+    auto_wait_max_seconds: int | None = None,
+    max_rate_limit_retries: int = 4,
+    inter_batch_delay_seconds: float | None = None,
+    sleep_fn=time.sleep,
 ) -> WorkflowRunResult:
     """
     Start or resume the LangGraph AI analysis workflow for a listing.
@@ -374,8 +440,26 @@ def run_analysis_workflow(
         resolved_job_oid = job_doc["_id"]
         existing_completed_batches = list(job_doc.get("completedBatchIds") or [])
 
+    resolved_auto_wait = (
+        auto_wait_max_seconds
+        if auto_wait_max_seconds is not None
+        else (0 if client is not None else 75)
+    )
+    resolved_inter_batch_delay = (
+        inter_batch_delay_seconds
+        if inter_batch_delay_seconds is not None
+        else (0.0 if client is not None else 2.0)
+    )
+
     active_client = client or LangChainGroqClient()
-    app = build_analysis_graph(db, active_client)
+    app = build_analysis_graph(
+        db,
+        active_client,
+        auto_wait_max_seconds=resolved_auto_wait,
+        max_rate_limit_retries=max_rate_limit_retries,
+        inter_batch_delay_seconds=resolved_inter_batch_delay,
+        sleep_fn=sleep_fn,
+    )
 
     final_state = app.invoke(
         {

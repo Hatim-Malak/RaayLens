@@ -67,8 +67,25 @@ test('parseProductUrl extracts details from Amazon and Flipkart URLs automatical
     'https://www.flipkart.com/hp-chromebook-mediatek-kompanio-540/p/itmc28ee25e13254?pid=COMHMXAHGGGRVCYM'
   );
 
+  const meesho = parseProductUrl(
+    'https://www.meesho.com/wireless-earbuds-pro/p/5xyz12?utm_source=test'
+  );
+  assert.equal(meesho.store, 'meesho');
+  assert.equal(meesho.externalListingId, '5xyz12');
+  assert.equal(meesho.cleanUrl, 'https://www.meesho.com/wireless-earbuds-pro/p/5xyz12');
+
+  const myntra = parseProductUrl(
+    'https://www.myntra.com/headphones/boat/boat-rockerz-450/12345678/buy?src=search'
+  );
+  assert.equal(myntra.store, 'myntra');
+  assert.equal(myntra.externalListingId, '12345678');
+  assert.equal(
+    myntra.cleanUrl,
+    'https://www.myntra.com/headphones/boat/boat-rockerz-450/12345678/buy'
+  );
+
   assert.throws(
-    () => parseProductUrl('https://www.myntra.com/headphones/123'),
+    () => parseProductUrl('https://www.ebay.com/itm/123'),
     { statusCode: 400 }
   );
 });

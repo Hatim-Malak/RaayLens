@@ -30,6 +30,7 @@ class ParsedPageResult:
     next_page_url: str | None
     explicitly_no_reviews: bool
     container_found: bool
+    product_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,8 @@ class ScrapeRunResult:
     message: str
     retry_after_seconds: int | None = None
     save_summary: dict[str, Any] | None = None
+    has_more_reviews: bool = False
+    next_page_url: str | None = None
 
 
 class PageFetcher(Protocol):

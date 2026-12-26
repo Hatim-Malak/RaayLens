@@ -39,6 +39,10 @@ CAPTCHA_MARKERS = (
     "g-recaptcha",
     "h-captcha",
     "cf-turnstile",
+    "cf-browser-verification",
+    "checking your browser",
+    "attention required! | cloudflare",
+    "just a moment...",
     "arkoselabs",
 )
 
@@ -52,6 +56,7 @@ LOGIN_TEXT_MARKERS = (
 
 ACCESS_DENIED_MARKERS = (
     "access denied",
+    "access to this page has been denied",
     "request blocked",
     "automated access to amazon data",
     "you have been blocked",

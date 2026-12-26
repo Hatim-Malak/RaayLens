@@ -59,6 +59,16 @@ const JobSchema = new Schema(
       type: [String],
       default: [],
     },
+    mode: {
+      type: String,
+      enum: ['next', 'from_start'],
+      default: 'next',
+    },
+    batchLimit: {
+      type: Number,
+      default: 50,
+      min: 1,
+    },
     startedAt: {
       type: Date,
       default: null,

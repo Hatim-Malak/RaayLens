@@ -8,20 +8,34 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DEFAULT_MONGO_URI = "mongodb://127.0.0.1:27017/raaylens"
-DEFAULT_APPROVED_HOSTS = ("amazon.in", "www.amazon.in", "flipkart.com", "www.flipkart.com")
+DEFAULT_APPROVED_HOSTS = (
+    "amazon.in",
+    "www.amazon.in",
+    "flipkart.com",
+    "www.flipkart.com",
+    "meesho.com",
+    "www.meesho.com",
+    "myntra.com",
+    "www.myntra.com",
+)
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 def _parse_hosts(raw_value: str | None) -> tuple[str, ...]:
     if not raw_value:
         return DEFAULT_APPROVED_HOSTS
-    hosts = tuple(h.strip().lower() for h in raw_value.split(",") if h.strip())
-    return hosts or DEFAULT_APPROVED_HOSTS
+    custom = [h.strip().lower() for h in raw_value.split(",") if h.strip()]
+    merged: list[str] = list(DEFAULT_APPROVED_HOSTS)
+    for host in custom:
+        if host not in merged:
+            merged.append(host)
+    return tuple(merged)
 
 
 @dataclass(frozen=True)
 class Settings:
     mongo_uri: str
+    reviews_per_run: int
     max_reviews: int
     max_scrape_pages: int
     scrape_timeout_ms: int
@@ -34,9 +48,11 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    reviews_per_run = max(1, min(50, int(os.getenv("REVIEWS_PER_RUN") or "50")))
     return Settings(
         mongo_uri=os.getenv("MONGO_URI") or DEFAULT_MONGO_URI,
-        max_reviews=int(os.getenv("MAX_REVIEWS") or "100"),
+        reviews_per_run=reviews_per_run,
+        max_reviews=reviews_per_run,
         max_scrape_pages=int(os.getenv("MAX_SCRAPE_PAGES") or "10"),
         scrape_timeout_ms=int(os.getenv("SCRAPE_TIMEOUT_MS") or "20000"),
         approved_scrape_hosts=_parse_hosts(os.getenv("APPROVED_SCRAPE_HOSTS")),

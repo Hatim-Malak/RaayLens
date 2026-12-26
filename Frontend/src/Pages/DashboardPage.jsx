@@ -4,8 +4,12 @@ import { ExternalLink, Plus, RefreshCw, Star } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AddProductDrawer from '../Components/AddProductDrawer';
 import ComplaintBarChart from '../Components/ComplaintBarChart';
+import ExecutiveSummaryCard from '../Components/ExecutiveSummaryCard';
+import FeatureRequestsPanel from '../Components/FeatureRequestsPanel';
 import FilterBar from '../Components/FilterBar';
 import JobProgressBanner from '../Components/JobProgressBanner';
+import RatingDistributionCard from '../Components/RatingDistributionCard';
+import ReviewTimelineChart from '../Components/ReviewTimelineChart';
 import SentimentPieChart from '../Components/SentimentPieChart';
 import StatusBadge from '../Components/StatusBadge';
 import StoreComparisonTable from '../Components/StoreComparisonTable';
@@ -39,11 +43,11 @@ export default function DashboardPage() {
     loadingAnalytics,
     error,
     setFilter,
+    setFilters,
     resetFilters,
     fetchAnalytics,
   } = useAnalyticsStore();
 
-  // Default to the latest product when on "/"
   const resolvedProductId = paramProductId || products[0]?.productId || null;
   const product = products.find((p) => p.productId === resolvedProductId) || null;
   const stores = [...new Set((product?.listings || []).map((l) => l.store))];
@@ -61,9 +65,10 @@ export default function DashboardPage() {
     fetchAnalytics,
   ]);
 
-  const handleRefreshListing = async (listingId) => {
+  const handleRefreshListing = async (listingId, mode = 'next') => {
     try {
       await triggerRefresh(listingId, {
+        mode,
         onComplete: (finalJob) => {
           fetchProducts().catch(() => {});
           if (resolvedProductId) {
@@ -87,11 +92,20 @@ export default function DashboardPage() {
   };
 
   const handleSelectFeature = (featureName) => {
-    setFilter('feature', featureName);
+    setFilters({ feature: featureName, sentiment: '' });
     navigate(`/products/${resolvedProductId}/reviews`);
   };
 
-  // First-run empty state when zero products exist
+  const handleSelectStrength = (featureName) => {
+    setFilters({ feature: featureName, sentiment: 'positive' });
+    navigate(`/products/${resolvedProductId}/reviews`);
+  };
+
+  const handleSelectRating = (starValue) => {
+    setFilters({ rating: starValue, feature: '', sentiment: '' });
+    navigate(`/products/${resolvedProductId}/reviews`);
+  };
+
   if (!loadingProducts && products.length === 0) {
     return (
       <div className="mx-auto max-w-xl rounded-xl border border-[#E4E7E4] bg-white p-8 text-center">
@@ -99,8 +113,8 @@ export default function DashboardPage() {
           Track your first product
         </h1>
         <p className="mt-2 text-sm text-[#4B5553]">
-          Paste an Amazon India or Flipkart product link to collect customer reviews, see top
-          complaints in plain numbers, and read the exact feedback behind each count.
+          Paste an Amazon India, Flipkart, Meesho, or Myntra product link to collect 50 reviews at
+          a time, see top complaints in plain numbers, and read the exact feedback behind each count.
         </p>
         <button
           type="button"
@@ -133,15 +147,14 @@ export default function DashboardPage() {
   const sentiment = analytics?.sentimentDistribution || {};
   const totalAnalyzed = coverage.totalAnalyzed ?? 0;
   const totalSaved = coverage.totalSaved ?? 0;
-  const positiveShare =
-    totalAnalyzed > 0 ? Math.round(((sentiment.positive || 0) / totalAnalyzed) * 100) : null;
+  const requestCount = (analytics?.featureRequests || []).reduce((sum, r) => sum + r.count, 0);
 
   const hasActiveJob = activeJob?.status === 'active';
   const showJobBanner =
     activeJob && (!activeJob.productId || activeJob.productId === resolvedProductId);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header & View Switch */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -167,7 +180,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Store Sources & Direct Scrape Actions (visible without extra clicks) */}
+      {/* Store Sources & Batch Controls */}
       {product && (
         <div className="rounded-xl border border-[#E4E7E4] bg-white px-5 py-3">
           <div className="divide-y divide-[#ECEEEB]">
@@ -199,15 +212,39 @@ export default function DashboardPage() {
                     </a>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={hasActiveJob || isBusy}
-                    onClick={() => handleRefreshListing(listing.listingId)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#095555] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
-                    {isBusy ? 'Starting...' : 'Scrape & Analyze'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {listing.hasMoreReviews || (listing.coverage?.pendingCount || 0) > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={hasActiveJob || isBusy}
+                          onClick={() => handleRefreshListing(listing.listingId, 'next')}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#095555] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                          {isBusy ? 'Starting...' : 'Process next 50'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={hasActiveJob || isBusy}
+                          onClick={() => handleRefreshListing(listing.listingId, 'from_start')}
+                          className="rounded-lg border border-[#D4D8D4] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5553] transition hover:bg-[#F6F7F5] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Re-check latest
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={hasActiveJob || isBusy}
+                        onClick={() => handleRefreshListing(listing.listingId, 'next')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#095555] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                        {isBusy ? 'Starting...' : 'Scrape & Analyze (50)'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -235,12 +272,19 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* Single Unified Summary Strip (replaces 4-box template grid) */}
-      <div className="grid grid-cols-1 divide-y divide-[#ECEEEB] rounded-xl border border-[#E4E7E4] bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="px-6 py-4">
+      {/* Executive Summary Banner */}
+      <ExecutiveSummaryCard
+        summary={analytics?.executiveSummary}
+        onSelectIssue={handleSelectFeature}
+        onSelectStrength={handleSelectStrength}
+      />
+
+      {/* 5-Metric KPI Strip */}
+      <div className="grid grid-cols-1 divide-y divide-[#ECEEEB] rounded-xl border border-[#E4E7E4] bg-white sm:grid-cols-2 lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+        <div className="px-5 py-4">
           <span className="text-xs font-medium text-[#5A6260]">Average rating</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="tabular-nums inline-flex items-center gap-1.5 text-2xl font-bold text-[#141817]">
+            <span className="tabular-nums inline-flex items-center gap-1 text-2xl font-bold text-[#141817]">
               {sampleRating.average !== null && sampleRating.average !== undefined ? (
                 <>
                   {sampleRating.average}
@@ -251,17 +295,41 @@ export default function DashboardPage() {
               )}
             </span>
             <span className="text-xs text-[#5A6260]">
-              from {sampleRating.ratingCount ?? 0} rating
-              {(sampleRating.ratingCount ?? 0) === 1 ? '' : 's'}
+              {sampleRating.ratingCount ?? 0} rated
             </span>
           </div>
         </div>
 
-        <div className="px-6 py-4">
+        <div className="px-5 py-4">
+          <span className="text-xs font-medium text-[#5A6260]">Critical (1–2★ risk)</span>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="tabular-nums text-2xl font-bold text-[#B42318]">
+              {sampleRating.criticalSharePct !== null && sampleRating.criticalSharePct !== undefined
+                ? `${Math.round(sampleRating.criticalSharePct)}%`
+                : 'N/A'}
+            </span>
+            <span className="text-xs text-[#5A6260]">low-star share</span>
+          </div>
+        </div>
+
+        <div className="px-5 py-4">
+          <span className="text-xs font-medium text-[#5A6260]">Happy buyers (4–5★)</span>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="tabular-nums text-2xl font-bold text-[#146C3B]">
+              {sampleRating.promoterSharePct !== null && sampleRating.promoterSharePct !== undefined
+                ? `${Math.round(sampleRating.promoterSharePct)}%`
+                : 'N/A'}
+            </span>
+            <span className="text-xs text-[#5A6260]">4–5 star share</span>
+          </div>
+        </div>
+
+        <div className="px-5 py-4">
           <span className="text-xs font-medium text-[#5A6260]">Reviews read by AI</span>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="tabular-nums text-2xl font-bold text-[#141817]">
-              {totalAnalyzed} <span className="text-base font-medium text-[#5A6260]">of {totalSaved}</span>
+              {totalAnalyzed}{' '}
+              <span className="text-base font-medium text-[#5A6260]">of {totalSaved}</span>
             </span>
             {(coverage.flaggedCount ?? 0) > 0 && (
               <span className="text-xs font-medium text-[#92400E]">
@@ -271,17 +339,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="px-6 py-4">
-          <span className="text-xs font-medium text-[#5A6260]">Positive mood</span>
+        <div className="px-5 py-4">
+          <span className="text-xs font-medium text-[#5A6260]">Buyer requests</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="tabular-nums text-2xl font-bold text-[#141817]">
-              {positiveShare !== null ? `${positiveShare}%` : 'N/A'}
+            <span className="tabular-nums text-2xl font-bold text-[#0D6E6E]">
+              {requestCount}
             </span>
-            <span className="text-xs text-[#5A6260]">
-              {positiveShare !== null
-                ? `${sentiment.positive || 0} positive · ${sentiment.negative || 0} negative`
-                : 'No analyzed reviews yet'}
-            </span>
+            <span className="text-xs text-[#5A6260]">improvement asks</span>
           </div>
         </div>
       </div>
@@ -305,15 +369,23 @@ export default function DashboardPage() {
         <div className="py-12 text-center text-sm text-[#5A6260]">Loading insights...</div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-7">
+          {/* Row 1: Topic Breakdown (7 cols) + Star Distribution & Overall Mood (5 cols) */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div className="xl:col-span-7">
               <ComplaintBarChart
                 features={analytics?.features || []}
                 totalAnalyzed={totalAnalyzed}
+                isAnalyzing={Boolean(showJobBanner && hasActiveJob)}
                 onSelectFeature={handleSelectFeature}
               />
             </div>
-            <div className="lg:col-span-5">
+
+            <div className="space-y-6 xl:col-span-5">
+              <RatingDistributionCard
+                ratingDistribution={analytics?.ratingDistribution}
+                sampleRating={sampleRating}
+                onSelectRating={handleSelectRating}
+              />
               <SentimentPieChart
                 sentimentDistribution={sentiment}
                 features={analytics?.features || []}
@@ -321,7 +393,26 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {product && <StoreComparisonTable product={product} />}
+          {/* Row 2: Timeline (7 cols) + Customer Feature Requests (5 cols) */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div className="xl:col-span-7">
+              <ReviewTimelineChart timeline={analytics?.timeline || []} />
+            </div>
+            <div className="xl:col-span-5">
+              <FeatureRequestsPanel
+                requests={analytics?.featureRequests || []}
+                onBrowseReviews={() => navigate(`/products/${resolvedProductId}/reviews`)}
+              />
+            </div>
+          </div>
+
+          {/* Row 3: Cross-Store Performance Breakdown */}
+          {product && (
+            <StoreComparisonTable
+              product={product}
+              storeBreakdown={analytics?.storeBreakdown || []}
+            />
+          )}
         </>
       )}
 

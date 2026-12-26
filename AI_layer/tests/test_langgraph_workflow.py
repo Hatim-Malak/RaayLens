@@ -219,3 +219,31 @@ def test_five_sample_reviews_produce_expected_insights_and_abandoned_job_recover
         }
     )
     assert mark_abandoned_jobs_interrupted(in_memory_db, listing_id=listing_oid) == 1
+
+
+def test_workflow_respects_max_reviews_per_run_cap(in_memory_db):
+    _, listing_oid = _seed_reviews(in_memory_db, 12)
+    client = DeterministicFakeGroqClient()
+
+    batch1 = run_analysis_workflow(
+        in_memory_db,
+        listing_oid,
+        client=client,
+        max_batch_size=5,
+        max_reviews_per_run=5,
+    )
+    assert batch1.status == "completed"
+    assert batch1.analyzed_count == 5
+    assert batch1.pending_count == 7
+
+    batch2 = run_analysis_workflow(
+        in_memory_db,
+        listing_oid,
+        client=client,
+        max_batch_size=5,
+        max_reviews_per_run=5,
+    )
+    assert batch2.status == "completed"
+    assert batch2.analyzed_count == 10
+    assert batch2.pending_count == 2
+

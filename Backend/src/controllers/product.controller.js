@@ -1,6 +1,7 @@
 const { Product, Review } = require('../models/model.index');
 const { toObjectId, toIdString } = require('../utils/objectId');
 const { parseProductUrl } = require('../utils/urlParser');
+const { buildProductAnalytics } = require('../utils/analyticsBuilder');
 const { asyncHandler, createHttpError } = require('../middlewares/errorHandler');
 
 /**
@@ -71,6 +72,8 @@ function serializeProduct(productDoc, countsByListingId = new Map()) {
         accessStatus: lst.accessStatus,
         lastCollectedAt: lst.lastCollectedAt,
         lastSampleSize: lst.lastSampleSize,
+        hasMoreReviews: Boolean(lst.hasMoreReviews),
+        nextPageUrl: lst.nextPageUrl || null,
         coverage,
       };
     }),
@@ -210,91 +213,7 @@ const getProductAnalytics = asyncHandler(async (req, res) => {
   const filter = buildReviewFilter(productOid, product, req.query);
   const reviews = await Review.find(filter).lean();
 
-  const analyzed = reviews.filter((r) => r.analysisStatus === 'completed');
-  const pendingCount = reviews.filter((r) => r.analysisStatus === 'pending').length;
-  const flaggedCount = reviews.filter((r) => r.analysisStatus === 'flagged').length;
-
-  const validRatings = reviews
-    .map((r) => r.rating)
-    .filter((val) => typeof val === 'number' && Number.isFinite(val));
-  const averageRating =
-    validRatings.length > 0
-      ? Number((validRatings.reduce((sum, v) => sum + v, 0) / validRatings.length).toFixed(2))
-      : null;
-
-  const sentimentCounts = { positive: 0, negative: 0, neutral: 0, mixed: 0 };
-  const featureMap = new Map();
-
-  for (const rev of analyzed) {
-    const overall = rev.labels && rev.labels.overallSentiment;
-    if (overall && Object.prototype.hasOwnProperty.call(sentimentCounts, overall)) {
-      sentimentCounts[overall] += 1;
-    }
-
-    const revId = toIdString(rev._id);
-    const seenPairs = new Set();
-    const features = (rev.labels && rev.labels.features) || [];
-    for (const feat of features) {
-      const pairKey = `${feat.name}:${feat.sentiment}`;
-      if (seenPairs.has(pairKey)) continue;
-      seenPairs.add(pairKey);
-
-      if (!featureMap.has(feat.name)) {
-        featureMap.set(feat.name, {
-          feature: feat.name,
-          complaintCount: 0,
-          praiseCount: 0,
-          neutralCount: 0,
-          supportingReviewIds: [],
-          _seen: new Set(),
-        });
-      }
-      const bucket = featureMap.get(feat.name);
-      if (feat.sentiment === 'negative') {
-        bucket.complaintCount += 1;
-        if (!bucket._seen.has(revId)) {
-          bucket._seen.add(revId);
-          bucket.supportingReviewIds.push(revId);
-        }
-      } else if (feat.sentiment === 'positive') {
-        bucket.praiseCount += 1;
-      } else {
-        bucket.neutralCount += 1;
-      }
-    }
-  }
-
-  const totalAnalyzed = analyzed.length;
-  const complaints = Array.from(featureMap.values())
-    .map((b) => ({
-      feature: b.feature,
-      complaintCount: b.complaintCount,
-      complaintSharePct:
-        totalAnalyzed > 0 ? Number(((b.complaintCount / totalAnalyzed) * 100).toFixed(1)) : null,
-      praiseCount: b.praiseCount,
-      neutralCount: b.neutralCount,
-      supportingReviewIds: b.supportingReviewIds,
-    }))
-    .sort((a, b) => b.complaintCount - a.complaintCount || a.feature.localeCompare(b.feature));
-
-  return res.json({
-    productId: toIdString(product._id),
-    name: product.name,
-    model: product.model,
-    variant: product.variant,
-    coverage: {
-      totalSaved: reviews.length,
-      totalAnalyzed,
-      pendingCount,
-      flaggedCount,
-    },
-    sampleRating: {
-      average: averageRating,
-      ratingCount: validRatings.length,
-    },
-    sentimentDistribution: sentimentCounts,
-    features: complaints,
-  });
+  return res.json(buildProductAnalytics(product, reviews));
 });
 
 /**
@@ -317,7 +236,7 @@ const getProductReviews = asyncHandler(async (req, res) => {
   }
 
   const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
-  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '20'), 10) || 20));
+  const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
   const skip = (page - 1) * limit;
 
   const [total, docs] = await Promise.all([

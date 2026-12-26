@@ -19,6 +19,7 @@ class AnalysisGraphState(TypedDict, total=False):
     max_batch_size: int
     max_batch_chars: int
     max_review_chars: int
+    max_reviews_per_run: int
     interrupt_after_batches: int | None
     analysis_started_ts: float
     summary: dict[str, Any]

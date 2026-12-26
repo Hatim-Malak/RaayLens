@@ -8,6 +8,8 @@ from pymongo.database import Database
 
 from database import COLLECTION_PRODUCTS, to_object_id
 
+_UNSET = object()
+
 
 def create_product_with_listing(
     db: Database,
@@ -77,6 +79,8 @@ def update_listing_collection_status(
     access_status: str,
     sample_size: int | None = None,
     collected_at: datetime | None = None,
+    has_more_reviews: bool | None = None,
+    next_page_url: Any = _UNSET,
 ) -> None:
     """
     Update a listing's accessStatus and metadata.
@@ -92,5 +96,25 @@ def update_listing_collection_status(
     if sample_size is not None:
         updates["listings.$.lastSampleSize"] = sample_size
         updates["listings.$.lastCollectedAt"] = collected_at or now
+    if has_more_reviews is not None:
+        updates["listings.$.hasMoreReviews"] = has_more_reviews
+    if next_page_url is not _UNSET:
+        updates["listings.$.nextPageUrl"] = next_page_url
 
     db[COLLECTION_PRODUCTS].update_one({"listings._id": listing_oid}, {"$set": updates})
+
+
+def maybe_update_product_title_from_scrape(
+    db: Database,
+    product_doc: dict[str, Any],
+    scraped_title: str | None,
+) -> None:
+    """Replace auto-generated URL fallback titles with the real title scraped from the page."""
+    if not scraped_title:
+        return
+    current_name = str(product_doc.get("name") or "").strip()
+    if current_name.startswith(("Amazon Product", "Flipkart Product", "Meesho Product", "Myntra Product")):
+        db[COLLECTION_PRODUCTS].update_one(
+            {"_id": product_doc["_id"]},
+            {"$set": {"name": scraped_title.strip(), "updatedAt": datetime.now(timezone.utc)}},
+        )

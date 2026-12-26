@@ -33,12 +33,16 @@ const refreshListing = asyncHandler(async (req, res) => {
     );
   }
 
+  const requestedMode = req.body && req.body.mode === 'from_start' ? 'from_start' : 'next';
+
   const savedCount = await Review.countDocuments({ listingId: listingOid });
   const job = await Job.create({
     listingId: listingOid,
     productId: product._id,
     stage: 'queued',
     status: 'active',
+    mode: requestedMode,
+    batchLimit: 50,
     progress: {
       savedCount,
       analyzedCount: 0,

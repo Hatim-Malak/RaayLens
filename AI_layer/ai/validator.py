@@ -75,13 +75,18 @@ def validate_batch_response(
     return result
 
 
+def _normalize_feature_name(raw_name: str) -> str:
+    cleaned = WS_PATTERN.sub(" ", (raw_name or "").strip().lower())
+    return cleaned or "general"
+
+
 def to_mongo_labels(item: ReviewAnalysisItem) -> dict[str, Any]:
     """Convert Pydantic ReviewAnalysisItem into MongoDB `reviews.labels` shape."""
     return {
         "overallSentiment": item.overall_sentiment,
         "features": [
             {
-                "name": feat.name,
+                "name": _normalize_feature_name(feat.name),
                 "sentiment": feat.sentiment,
                 "excerpt": feat.excerpt.strip(),
             }

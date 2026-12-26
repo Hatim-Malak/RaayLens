@@ -11,7 +11,7 @@ SYSTEM_PROMPT = (
     "Rules:\n"
     "- Return one item per input id, copying id exactly.\n"
     "- overall_sentiment: positive|negative|neutral|mixed (use mixed if both praise & complaint exist).\n"
-    "- features: use only [battery life, call quality, sound, comfort, connectivity, other].\n"
+    "- features: short 1-3 word lowercase topic (e.g. battery life, call quality, sound, comfort, connectivity, build quality, delivery, returns, pricing). NEVER use 'other'; always name the specific topic.\n"
     "- excerpt: exact short substring copied from that review's text (<=12 words).\n"
     "- feature_requests: explicit requested improvements only, else []."
 )

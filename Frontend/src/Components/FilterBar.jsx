@@ -6,7 +6,11 @@ const FEATURE_OPTIONS = [
   'sound',
   'comfort',
   'connectivity',
-  'other',
+  'build quality',
+  'delivery',
+  'returns',
+  'pricing',
+  'charging',
 ];
 
 export default function FilterBar({
@@ -17,6 +21,10 @@ export default function FilterBar({
   onReset,
 }) {
   const hasActiveFilters = Object.values(filters).some((v) => v !== '' && v !== null);
+  const topicOptions =
+    filters.feature && !FEATURE_OPTIONS.includes(filters.feature)
+      ? [filters.feature, ...FEATURE_OPTIONS]
+      : FEATURE_OPTIONS;
 
   return (
     <div className="flex flex-wrap items-center gap-2.5">
@@ -57,7 +65,7 @@ export default function FilterBar({
             className="rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-medium text-[#2E3533] focus:border-[#0D6E6E] focus:outline-none"
           >
             <option value="">All topics</option>
-            {FEATURE_OPTIONS.map((f) => (
+            {topicOptions.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>

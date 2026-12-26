@@ -26,7 +26,7 @@ export default function ReviewsPage() {
 
   useEffect(() => {
     if (productId) {
-      fetchReviews(productId, { page, limit: 20 }).catch(() => {});
+      fetchReviews(productId, { page, limit: 50 }).catch(() => {});
     }
   }, [
     productId,
@@ -50,7 +50,7 @@ export default function ReviewsPage() {
     resetFilters();
   };
 
-  const totalPages = Math.max(1, Math.ceil((reviewsData.total || 0) / (reviewsData.limit || 20)));
+  const totalPages = Math.max(1, Math.ceil((reviewsData.total || 0) / (reviewsData.limit || 50)));
 
   return (
     <div className="space-y-6">

@@ -61,15 +61,29 @@ export default function ProductCard({ product, onRefreshListing, busyListingId, 
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={hasActiveJob || isBusy}
-                onClick={() => onRefreshListing(listing.listingId)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-semibold text-[#141817] transition hover:bg-[#F6F7F5] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
-                {isBusy ? 'Starting...' : 'Scrape & Analyze'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(listing.hasMoreReviews || (listing.coverage?.pendingCount || 0) > 0) ? (
+                  <button
+                    type="button"
+                    disabled={hasActiveJob || isBusy}
+                    onClick={() => onRefreshListing(listing.listingId, 'next')}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#095555] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                    {isBusy ? 'Starting...' : 'Process next 50'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={hasActiveJob || isBusy}
+                    onClick={() => onRefreshListing(listing.listingId, 'next')}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#D4D8D4] bg-white px-3 py-1.5 text-xs font-semibold text-[#141817] transition hover:bg-[#F6F7F5] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                    {isBusy ? 'Starting...' : 'Scrape & Analyze (50)'}
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}

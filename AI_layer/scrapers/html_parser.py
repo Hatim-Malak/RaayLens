@@ -67,6 +67,22 @@ STORE_PROFILES: dict[str, StoreSelectorProfile] = {
         date_selectors=('[data-testid="review-date"]', ".review-date"),
         next_page_selectors=('a[rel="next"]', "a._9QVEpD"),
     ),
+    "meesho": StoreSelectorProfile(
+        card_selectors=('[data-testid="review-card"]', ".review-card", '[class*="ReviewCard"]'),
+        id_attr="data-review-id",
+        text_selectors=('[data-testid="review-text"]', ".review-text", '[class*="ReviewText"]', "p"),
+        rating_selectors=('[data-testid="review-rating"]', ".review-rating", '[class*="Rating"]'),
+        date_selectors=('[data-testid="review-date"]', ".review-date", "time"),
+        next_page_selectors=('a[rel="next"]', "a.next-page"),
+    ),
+    "myntra": StoreSelectorProfile(
+        card_selectors=(".user-review-userReviewWrapper", '[data-testid="review-card"]', ".review-card"),
+        id_attr="data-review-id",
+        text_selectors=(".user-review-reviewTextWrapper", '[data-testid="review-text"]', ".review-text"),
+        rating_selectors=(".user-review-starRating", '[data-testid="review-rating"]', ".review-rating"),
+        date_selectors=(".user-review-left span", '[data-testid="review-date"]', ".review-date"),
+        next_page_selectors=('a[rel="next"]', "li.pagination-next a"),
+    ),
     "default": StoreSelectorProfile(
         card_selectors=('[data-hook="review"]', '[data-testid="review-card"]', ".review-card"),
         id_attr="data-review-id",
@@ -167,6 +183,35 @@ def _extract_next_page_url(
     return None
 
 
+def _extract_product_title(soup: BeautifulSoup) -> str | None:
+    for selector in (
+        "#productTitle",
+        "h1.VU-ZEz",
+        "span.VU-ZEz",
+        "span.B_NuCI",
+        "h1.pdp-name",
+        "h1.pdp-title",
+        '[data-testid="pdp-title"]',
+        "h1",
+    ):
+        tag = soup.select_one(selector)
+        if tag is not None:
+            text = " ".join(tag.get_text(" ", strip=True).split())
+            if text and len(text) >= 3:
+                return text[:120]
+    if soup.title and soup.title.string:
+        raw_title = soup.title.string.strip()
+        cleaned = re.split(
+            r"\s*[:|\-]\s*(?:Amazon\.in|Flipkart\.com|Meesho|Myntra)",
+            raw_title,
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip()
+        if cleaned and len(cleaned) >= 3:
+            return cleaned[:120]
+    return None
+
+
 def parse_reviews_html(
     html: str,
     *,
@@ -179,6 +224,7 @@ def parse_reviews_html(
     """
     soup = BeautifulSoup(html or "", "html.parser")
     profile = STORE_PROFILES.get(store.strip().lower(), STORE_PROFILES["default"])
+    product_title = _extract_product_title(soup)
 
     cards = _select_all_cards(soup, profile.card_selectors)
     if not cards:
@@ -189,6 +235,7 @@ def parse_reviews_html(
             next_page_url=None,
             explicitly_no_reviews=explicitly_no_reviews,
             container_found=False,
+            product_title=product_title,
         )
 
     reviews: list[dict[str, Any]] = []
@@ -215,6 +262,7 @@ def parse_reviews_html(
             next_page_url=None,
             explicitly_no_reviews=explicitly_no_reviews,
             container_found=False,
+            product_title=product_title,
         )
 
     next_page_url = _extract_next_page_url(soup, profile.next_page_selectors, base_url)
@@ -224,4 +272,5 @@ def parse_reviews_html(
         next_page_url=next_page_url,
         explicitly_no_reviews=False,
         container_found=True,
+        product_title=product_title,
     )

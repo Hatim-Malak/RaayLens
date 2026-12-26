@@ -6,9 +6,11 @@ from bson import ObjectId
 from pymongo.database import Database
 
 from config import get_settings
+from database import COLLECTION_REVIEWS
 from normalizers import NormalizedReview, ReviewValidationError, normalize_review_record
 from repositories import (
     find_listing_with_product,
+    maybe_update_product_title_from_scrape,
     save_normalized_reviews,
     update_listing_collection_status,
 )
@@ -79,23 +81,30 @@ def scrape_listing_reviews(
     approved_hosts: tuple[str, ...] | None = None,
     resolve_dns: bool = True,
     is_test_data: bool = False,
+    mode: str = "next",
     on_page_progress: Callable[[int, int, int, bool], None] | None = None,
 ) -> ScrapeRunResult:
     """
-    Collect reviews from a permitted store listing URL:
+    Collect up to `max_reviews` (default 50) new reviews from a permitted store listing URL:
     1. Validate URL against approved hosts and reject private/local network addresses.
     2. Stop immediately if the site blocks access (login, CAPTCHA, HTTP 403/429).
-    3. Parse one review per HTML container, normalize, and upsert into MongoDB.
+    3. Parse one review per HTML container, skip already-saved review IDs when paginating,
+       and store `nextPageUrl` / `hasMoreReviews` so the next 50 can resume cleanly.
     """
     settings = get_settings()
-    review_limit = max_reviews if max_reviews is not None else settings.max_reviews
+    review_limit = max_reviews if max_reviews is not None else settings.reviews_per_run
     page_limit = max_pages if max_pages is not None else settings.max_scrape_pages
     hosts = approved_hosts if approved_hosts is not None else settings.approved_scrape_hosts
 
-    _, listing_doc = find_listing_with_product(db, listing_id)
+    product_doc, listing_doc = find_listing_with_product(db, listing_id)
     listing_oid: ObjectId = listing_doc["_id"]
     store: str = listing_doc.get("store", "default")
-    raw_url: str | None = listing_doc.get("url")
+    saved_next_url: str | None = listing_doc.get("nextPageUrl")
+    raw_url: str | None = (
+        saved_next_url
+        if mode == "next" and saved_next_url
+        else listing_doc.get("url")
+    )
 
     try:
         current_url = validate_scrape_url(
@@ -124,12 +133,23 @@ def scrape_listing_reviews(
         timeout_ms=settings.scrape_timeout_ms,
     )
 
+    existing_ids: set[str] = {
+        doc["externalReviewId"]
+        for doc in db[COLLECTION_REVIEWS].find({"listingId": listing_oid})
+        if isinstance(doc.get("externalReviewId"), str)
+    }
+
     collected: list[NormalizedReview] = []
+    seen_in_run: set[str] = set()
     visited_urls: set[str] = set()
     pages_visited = 0
+    has_more_reviews = False
+    resume_next_url: str | None = None
 
     while current_url and current_url not in visited_urls and pages_visited < page_limit:
         if len(collected) >= review_limit:
+            has_more_reviews = True
+            resume_next_url = current_url
             break
 
         try:
@@ -174,6 +194,9 @@ def scrape_listing_reviews(
 
         parsed = parse_reviews_html(page.html, store=store, base_url=page.final_url)
 
+        if pages_visited == 1 and parsed.product_title:
+            maybe_update_product_title_from_scrape(db, product_doc, parsed.product_title)
+
         if parsed.explicitly_no_reviews and pages_visited == 1:
             update_listing_collection_status(
                 db,
@@ -203,9 +226,8 @@ def scrape_listing_reviews(
                 is_test_data=is_test_data,
             )
 
+        page_had_uncollected = False
         for raw_review in parsed.reviews:
-            if len(collected) >= review_limit:
-                break
             try:
                 normalized = normalize_review_record(
                     raw_review,
@@ -213,16 +235,40 @@ def scrape_listing_reviews(
                     require_external_id=False,
                     is_test_data=is_test_data,
                 )
-                collected.append(normalized)
             except ReviewValidationError:
                 continue
 
+            ext_id = normalized.external_review_id
+            if ext_id is not None:
+                if ext_id in existing_ids or ext_id in seen_in_run:
+                    continue
+                if len(collected) >= review_limit:
+                    page_had_uncollected = True
+                    continue
+                seen_in_run.add(ext_id)
+            elif len(collected) >= review_limit:
+                page_had_uncollected = True
+                continue
+
+            collected.append(normalized)
+
         next_url = parsed.next_page_url or ""
+        if len(collected) >= review_limit and (page_had_uncollected or next_url):
+            has_more_reviews = True
+            resume_next_url = current_url if page_had_uncollected else next_url
+
         if on_page_progress is not None:
             will_continue = bool(next_url) and len(collected) < review_limit and pages_visited < page_limit
             on_page_progress(pages_visited, page_limit, len(collected), will_continue)
 
+        if has_more_reviews:
+            break
+
         current_url = next_url
+
+    if not has_more_reviews and current_url and pages_visited >= page_limit:
+        has_more_reviews = True
+        resume_next_url = current_url
 
     summary = save_normalized_reviews(
         db,
@@ -230,6 +276,13 @@ def scrape_listing_reviews(
         collected,
         is_test_data=is_test_data,
         access_status_on_success="accessible",
+    )
+    update_listing_collection_status(
+        db,
+        listing_oid,
+        access_status="test_data" if is_test_data else "accessible",
+        has_more_reviews=has_more_reviews,
+        next_page_url=resume_next_url,
     )
 
     return ScrapeRunResult(
@@ -240,4 +293,6 @@ def scrape_listing_reviews(
         pages_visited=pages_visited,
         message=f"Collected {len(collected)} review(s) across {pages_visited} page(s).",
         save_summary=summary.to_dict(),
+        has_more_reviews=has_more_reviews,
+        next_page_url=resume_next_url,
     )

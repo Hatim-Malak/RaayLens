@@ -41,7 +41,7 @@ function getPercent(job) {
   return 0;
 }
 
-export default function JobProgressBanner({ job, polling, onRetry, onDismiss }) {
+export default function JobProgressBanner({ job, onRetry, onDismiss }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const isActive = job?.status === 'active';
@@ -171,9 +171,7 @@ export default function JobProgressBanner({ job, polling, onRetry, onDismiss }) 
         aria-valuemax={100}
       >
         <div
-          className={`h-full rounded-full transition-all duration-500 ease-out ${barFillColor} ${
-            isActive && polling ? 'animate-pulse' : ''
-          }`}
+          className={`h-full rounded-full transition-all duration-500 ease-out ${barFillColor}`}
           style={{ width: `${percent}%` }}
         />
       </div>

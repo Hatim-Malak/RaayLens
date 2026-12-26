@@ -21,9 +21,10 @@ export default function ProductsPage() {
     clearJob,
   } = useJobStore();
 
-  const handleRefreshListing = async (listingId) => {
+  const handleRefreshListing = async (listingId, mode = 'next') => {
     try {
       await triggerRefresh(listingId, {
+        mode,
         onComplete: (finalJob) => {
           fetchProducts().catch(() => {});
           if (finalJob.status === 'completed') {
@@ -53,7 +54,7 @@ export default function ProductsPage() {
             All Products &amp; Links
           </h1>
           <p className="mt-0.5 text-sm text-[#5A6260]">
-            Manage store listings and run fresh review collection across Amazon India and Flipkart.
+            Manage store listings across Amazon India, Flipkart, Meesho, and Myntra (50 reviews per batch).
           </p>
         </div>
 

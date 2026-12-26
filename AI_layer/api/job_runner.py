@@ -9,6 +9,7 @@ from bson import ObjectId
 from pymongo.database import Database
 
 from ai import resume_analysis_job, run_analysis_workflow
+from config import get_settings
 from repositories import (
     count_listing_review_statuses,
     get_job,
@@ -67,6 +68,9 @@ def run_job_pipeline(
     job_id_str = str(job_doc["_id"])
     listing_oid: ObjectId = job_doc["listingId"]
     completed_batches = list(job_doc.get("completedBatchIds") or [])
+    mode = str(job_doc.get("mode") or "next")
+    settings = get_settings()
+    batch_limit = min(50, max(1, int(job_doc.get("batchLimit") or settings.reviews_per_run)))
 
     try:
         # If this job already completed batches earlier (paused/interrupted), resume AI directly
@@ -75,6 +79,16 @@ def run_job_pipeline(
             return
 
         counts = count_listing_review_statuses(db, listing_oid)
+
+        # If pending reviews already exist in MongoDB (e.g. >50 were saved), analyze the next 50 directly
+        if mode == "next" and counts.get("pendingCount", 0) > 0:
+            workflow_fn(
+                db,
+                listing_oid,
+                job_id=job_doc["_id"],
+                max_reviews_per_run=batch_limit,
+            )
+            return
         update_job_state(
             db,
             job_doc["_id"],
@@ -131,6 +145,8 @@ def run_job_pipeline(
             scrape_result = scraper_fn(
                 db,
                 listing_oid,
+                max_reviews=batch_limit,
+                mode=mode,
                 on_page_progress=_on_page_progress,
             )
         else:
@@ -182,7 +198,12 @@ def run_job_pipeline(
             )
             return
 
-        workflow_result = workflow_fn(db, listing_oid, job_id=job_doc["_id"])
+        workflow_result = workflow_fn(
+            db,
+            listing_oid,
+            job_id=job_doc["_id"],
+            max_reviews_per_run=batch_limit,
+        )
         if scrape_result.status == ScrapeStatus.PARTIAL and workflow_result.status == "completed":
             final_counts = count_listing_review_statuses(db, listing_oid)
             updated_job = get_job(db, job_doc["_id"])

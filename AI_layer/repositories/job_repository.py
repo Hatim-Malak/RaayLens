@@ -83,7 +83,10 @@ def update_job_state(
         "updatedAt": now,
     }
     if progress is not None:
-        updates["progress"] = progress
+        existing_job = db[COLLECTION_JOBS].find_one({"_id": job_oid})
+        existing_progress = (existing_job or {}).get("progress") or {}
+        merged_progress = {**existing_progress, **progress}
+        updates["progress"] = merged_progress
     if completed_batch_ids is not None:
         updates["completedBatchIds"] = completed_batch_ids
     if completed_at is not None:

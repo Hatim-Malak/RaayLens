@@ -84,8 +84,9 @@ def build_analysis_graph(
         max_review_chars = state["max_review_chars"]
         max_batch_size = state["max_batch_size"]
         max_batch_chars = state["max_batch_chars"]
+        max_reviews_per_run = state.get("max_reviews_per_run", 50)
 
-        pending_docs = find_pending_reviews_for_listing(db, listing_id)
+        pending_docs = find_pending_reviews_for_listing(db, listing_id)[:max_reviews_per_run]
         prepared_items = [
             {
                 "id": str(doc["_id"]),
@@ -104,12 +105,15 @@ def build_analysis_graph(
         )
 
         counts = count_listing_review_statuses(db, listing_id)
+        saved_total = max(counts.get("savedCount", 0), 1)
+        done_total = counts.get("analyzedCount", 0) + counts.get("flaggedCount", 0)
+        start_pct = 40 + int(55 * (done_total / saved_total)) if batches else 92
         est_seconds = len(batches) * 3 + 2 if batches else 1
         progress = _with_scrape_meta(
             db,
             job_id,
             counts,
-            percent_complete=40 if batches else 92,
+            percent_complete=max(40, start_pct),
             estimated_remaining_seconds=est_seconds,
         )
         update_job_state(
@@ -207,20 +211,21 @@ def build_analysis_graph(
         completed_batch_ids.append(batch_id)
 
         done_batches = batch_index + 1
-        total_batches = max(len(batches), 1)
         new_processed_count = processed_this_run + 1
         elapsed = max(0.5, time.monotonic() - state.get("analysis_started_ts", time.monotonic()))
         sec_per_batch = elapsed / max(new_processed_count, 1)
         remaining_batches = max(0, len(batches) - done_batches)
         est_remaining = round(sec_per_batch * remaining_batches) + 2
-        pct = 40 + int(55 * (done_batches / total_batches))
 
         counts = count_listing_review_statuses(db, listing_id)
+        saved_total = max(counts.get("savedCount", 0), 1)
+        done_total = counts.get("analyzedCount", 0) + counts.get("flaggedCount", 0)
+        pct = 40 + int(55 * (done_total / saved_total))
         progress = _with_scrape_meta(
             db,
             job_id,
             counts,
-            percent_complete=pct,
+            percent_complete=min(95, max(40, pct)),
             estimated_remaining_seconds=est_remaining,
         )
         update_job_state(
@@ -343,6 +348,7 @@ def run_analysis_workflow(
     max_batch_size: int | None = None,
     max_batch_chars: int | None = None,
     max_review_chars: int | None = None,
+    max_reviews_per_run: int | None = None,
     interrupt_after_batches: int | None = None,
 ) -> WorkflowRunResult:
     """
@@ -380,6 +386,7 @@ def run_analysis_workflow(
             "max_batch_size": max_batch_size or settings.batch_size,
             "max_batch_chars": max_batch_chars or settings.max_batch_chars,
             "max_review_chars": max_review_chars or settings.max_review_chars,
+            "max_reviews_per_run": max_reviews_per_run or settings.reviews_per_run,
             "interrupt_after_batches": interrupt_after_batches,
         }
     )

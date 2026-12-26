@@ -5,14 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Sentiment = Literal["positive", "negative", "neutral", "mixed"]
-FeatureName = Literal[
-    "battery life",
-    "call quality",
-    "sound",
-    "comfort",
-    "connectivity",
-    "other",
-]
+FeatureName = str
 
 ALLOWED_FEATURES: tuple[str, ...] = (
     "battery life",
@@ -20,12 +13,18 @@ ALLOWED_FEATURES: tuple[str, ...] = (
     "sound",
     "comfort",
     "connectivity",
-    "other",
+    "build quality",
+    "delivery",
+    "returns",
+    "pricing",
+    "charging",
 )
 
 
 class FeatureLabel(BaseModel):
-    name: FeatureName
+    name: str = Field(
+        description="Short 1-3 word lowercase topic name (never generic 'other'; name the specific issue)"
+    )
     sentiment: Sentiment
     excerpt: str = Field(description="Short verbatim phrase from the review text")
 

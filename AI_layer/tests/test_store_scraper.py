@@ -53,7 +53,7 @@ def test_scrape_saved_fixture_twice_without_duplicates(in_memory_db):
     assert run1.save_summary["inserted_count"] == 5
     assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
 
-    # Second scrape of the same page: zero duplicates
+    # Second scrape of the same page: skips already-saved IDs, zero duplicates
     run2 = scrape_listing_reviews(
         in_memory_db,
         str(listing_oid),
@@ -63,9 +63,9 @@ def test_scrape_saved_fixture_twice_without_duplicates(in_memory_db):
         is_test_data=True,
     )
     assert run2.status == ScrapeStatus.COMPLETED
+    assert run2.collected_count == 0
     assert run2.save_summary is not None
     assert run2.save_summary["inserted_count"] == 0
-    assert run2.save_summary["unchanged_count"] == 5
     assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
 
     r03 = in_memory_db[COLLECTION_REVIEWS].find_one({"listingId": listing_oid, "externalReviewId": "R03"})
@@ -327,6 +327,67 @@ def test_amazon_dp_review_rich_content_container_excludes_ui_noise(in_memory_db)
     assert saved is not None
     assert saved["text"] == "Excellent product. Battery backup is good."
     assert saved["rating"] == 5
+
+
+def test_batched_scraping_resumes_next_batch_without_re_scraping_old_reviews(in_memory_db):
+    p1 = "https://www.amazon.in/dp/B000BATCH?page=1"
+    p2 = "https://www.amazon.in/dp/B000BATCH?page=2"
+    _, listing_oid = create_product_with_listing(
+        in_memory_db,
+        name="boAt Headphones",
+        model="B000BATCH",
+        variant="Default",
+        store="amazon",
+        url=p1,
+    )
+    html1 = """
+    <html><body>
+      <div id="R1" data-hook="review"><span data-hook="reviewRichContentContainer">Review one.</span></div>
+      <div id="R2" data-hook="review"><span data-hook="reviewRichContentContainer">Review two.</span></div>
+      <div id="R3" data-hook="review"><span data-hook="reviewRichContentContainer">Review three.</span></div>
+      <ul id="cm_cr-pagination_bar"><li class="a-last"><a href="/dp/B000BATCH?page=2">Next</a></li></ul>
+    </body></html>
+    """
+    html2 = """
+    <html><body>
+      <div id="R4" data-hook="review"><span data-hook="reviewRichContentContainer">Review four.</span></div>
+      <div id="R5" data-hook="review"><span data-hook="reviewRichContentContainer">Review five.</span></div>
+    </body></html>
+    """
+    fetcher = StubFetcher(
+        {
+            p1: FetchedPage(url=p1, final_url=p1, status_code=200, html=html1),
+            p2: FetchedPage(url=p2, final_url=p2, status_code=200, html=html2),
+        }
+    )
+
+    run1 = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        max_reviews=3,
+        mode="next",
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert run1.collected_count == 3
+    assert run1.has_more_reviews is True
+    assert run1.next_page_url == p2
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 3
+
+    run2 = scrape_listing_reviews(
+        in_memory_db,
+        listing_oid,
+        fetcher=fetcher,
+        max_reviews=3,
+        mode="next",
+        approved_hosts=APPROVED,
+        resolve_dns=False,
+    )
+    assert run2.collected_count == 2
+    assert run2.has_more_reviews is False
+    assert in_memory_db[COLLECTION_REVIEWS].count_documents({"listingId": listing_oid}) == 5
+
 
 
 

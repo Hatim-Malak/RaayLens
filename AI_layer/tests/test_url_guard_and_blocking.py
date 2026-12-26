@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from config import get_settings
 from scrapers import (
     AccessBlockReason,
     UrlGuardError,
@@ -9,7 +10,23 @@ from scrapers import (
     validate_scrape_url,
 )
 
-APPROVED = ("amazon.in", "www.amazon.in", "flipkart.com", "www.flipkart.com")
+APPROVED = (
+    "amazon.in",
+    "www.amazon.in",
+    "flipkart.com",
+    "www.flipkart.com",
+    "meesho.com",
+    "www.meesho.com",
+    "myntra.com",
+    "www.myntra.com",
+)
+
+
+def test_settings_include_meesho_and_myntra_and_cap_50_reviews():
+    settings = get_settings()
+    assert settings.reviews_per_run <= 50
+    for host in ("www.amazon.in", "www.flipkart.com", "www.meesho.com", "www.myntra.com"):
+        assert host in settings.approved_scrape_hosts
 
 
 def test_url_guard_allows_approved_hosts_and_blocks_unsafe_targets():
